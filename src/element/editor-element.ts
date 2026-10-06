@@ -1,13 +1,8 @@
 import { isSequenceDocument, type BoardDocument, type BoardImageOptions, type SequenceDocument } from '../core/index.js';
 import type { SportsBoardThumbnailOptions } from '../viewer/index.js';
 import { SportsBoardEditor, type EditorChangeDetail, type EditorDirtyDetail, type EditorStepChangeDetail } from '../editor/index.js';
-import { createBasketballEditor } from '../sports/basketball/editor.js';
-import type { BasketballMessages } from '../sports/basketball/i18n.js';
-import { createFootballEditor } from '../sports/football/editor.js';
-import type { FootballMessages } from '../sports/football/i18n.js';
-import { createVolleyballEditor } from '../sports/volleyball/editor.js';
-import type { VolleyballMessages } from '../sports/volleyball/i18n.js';
 import { mountElementStyles } from './styles.js';
+import { editorFactories } from './sports.js';
 import {
   booleanAttribute,
   clone,
@@ -157,11 +152,7 @@ export class SportsBoardEditorElement extends HTMLElementBase {
     const options = this.resolveOptions();
     const identity = resolveIdentity(this, options);
     const data = resolveElementData<BoardDocument | SequenceDocument>(this, this.documentData, options.data);
-    const sport = identity.sport === 'football'
-      ? createFootballEditor(identity.locale, options.sportMessages as Partial<FootballMessages>)
-      : identity.sport === 'volleyball'
-        ? createVolleyballEditor(identity.locale, options.sportMessages as Partial<VolleyballMessages>)
-        : createBasketballEditor(identity.locale, options.sportMessages as Partial<BasketballMessages>);
+    const sport = editorFactories[identity.sport](identity.locale, options.sportMessages);
 
     // A remount (new locale, court, save button…) keeps the step shown and its undo history.
     const previous = this.instance && !this.contentReplaced
