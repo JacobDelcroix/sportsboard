@@ -4,6 +4,17 @@ All notable changes to SportsBoard are documented in this file. The project foll
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-09
+
+### Changed
+
+- More room for the board in the editor: a lower top bar, a denser palette (four objects per row, movements on two columns, tighter spacing) and, on wide editors, the steps in a column beside the board instead of a strip under it. Below 1025 px the strip stays under the board.
+- The step bar no longer has its own play button: the sequence panel's « Preview » plays the step shown and the main button plays them all.
+
+### Removed
+
+- The `playStep` editor message, now unused.
+
 ## [1.2.0] - 2026-12-08
 
 ### Added

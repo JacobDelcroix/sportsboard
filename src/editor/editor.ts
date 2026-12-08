@@ -62,7 +62,6 @@ const ICONS = {
   left: icon('<path d="m15 6-6 6 6 6"/>'),
   right: icon('<path d="m9 6 6 6-6 6"/>'),
   plus: icon('<path d="M12 5v14M5 12h14"/>'),
-  stop: icon('<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none"/>'),
   inspector: icon('<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>')
 } as const;
 
@@ -233,14 +232,13 @@ export class SportsBoardEditor extends EventTarget {
           <div class="sb-editor__steps" hidden>
             <div class="sb-editor__step-bar">
               <strong class="sb-editor__step-position"></strong>
-              <input type="text" class="sb-editor__step-caption" data-step-field="caption" maxlength="120">
               <span class="sb-editor__step-tools">
                 <button type="button" class="sb-editor__icon-button" data-step-action="earlier">${ICONS.left}</button>
                 <button type="button" class="sb-editor__icon-button" data-step-action="later">${ICONS.right}</button>
                 <button type="button" class="sb-editor__icon-button" data-step-action="delete">${ICONS.delete}</button>
                 <button type="button" class="sb-editor__icon-button" data-step-action="insert">${ICONS.plus}</button>
               </span>
-              <button type="button" class="sb-editor__play-step" data-step-action="play-step">${ICONS.play}${ICONS.stop}<span></span></button>
+              <input type="text" class="sb-editor__step-caption" data-step-field="caption" maxlength="120">
             </div>
             <ol class="sb-editor__step-list"></ol>
           </div>
@@ -1010,8 +1008,7 @@ export class SportsBoardEditor extends EventTarget {
     const caption = this.query<HTMLInputElement>('[data-step-field="caption"]');
     caption.placeholder = this.messages.stepCaptionPlaceholder;
     caption.ariaLabel = this.messages.stepCaption;
-    this.query<HTMLElement>('[data-step-action="play-step"] span').textContent = this.messages.playStep;
-    for (const [action, label] of [['earlier', this.messages.moveStepEarlier], ['later', this.messages.moveStepLater], ['delete', this.messages.deleteStep], ['insert', this.messages.insertStep], ['play-step', this.messages.previewStep]] as const) {
+    for (const [action, label] of [['earlier', this.messages.moveStepEarlier], ['later', this.messages.moveStepLater], ['delete', this.messages.deleteStep], ['insert', this.messages.insertStep]] as const) {
       const button = this.query<HTMLButtonElement>(`[data-step-action="${action}"]`);
       button.title = button.ariaLabel = label;
     }
@@ -1314,7 +1311,6 @@ export class SportsBoardEditor extends EventTarget {
       case 'delete': return this.deleteStep();
       case 'earlier': return this.moveStep(-1);
       case 'later': return this.moveStep(1);
-      case 'play-step': return this.player ? this.stopPreview() : this.preview();
     }
   }
 
@@ -1371,8 +1367,7 @@ export class SportsBoardEditor extends EventTarget {
     return this.steps?.[index]?.caption?.trim() || this.message('stepLabel', { number: index + 1 });
   }
 
-  /** The step strip under the board: one thumbnail per step, then « New step ». */
-  /** With several steps, the main button plays them all; the step bar plays the one shown. */
+  /** With several steps, the main button plays them all; the sequence panel plays the one shown. */
   private playsAll(): boolean {
     return Boolean(this.steps && this.steps.length > 1);
   }
@@ -1385,6 +1380,7 @@ export class SportsBoardEditor extends EventTarget {
     button.title = button.ariaLabel = all ? this.messages.playAllHint : this.messages.previewStep;
   }
 
+  /** The step list beside the board (under it on small screens): one thumbnail per step, then « New step ». */
   private renderSteps(): void {
     this.labelPreviewButton();
     const stepsHelp = this.root.querySelector<HTMLElement>('[data-help="animate-steps"]');
@@ -1410,7 +1406,7 @@ export class SportsBoardEditor extends EventTarget {
     this.query<HTMLElement>('.sb-editor__step-position').textContent = this.message('stepPosition', { number: this.activeStep + 1, count: steps.length });
     const caption = this.query<HTMLInputElement>('[data-step-field="caption"]');
     if (document.activeElement !== caption) caption.value = steps[this.activeStep].caption ?? '';
-    for (const [action, disabled] of [['earlier', this.activeStep === 0], ['later', this.activeStep === steps.length - 1], ['delete', steps.length < 2], ['play-step', false]] as const) {
+    for (const [action, disabled] of [['earlier', this.activeStep === 0], ['later', this.activeStep === steps.length - 1], ['delete', steps.length < 2]] as const) {
       this.query<HTMLButtonElement>(`[data-step-action="${action}"]`).disabled = disabled;
     }
     this.scheduleThumbnails(0);

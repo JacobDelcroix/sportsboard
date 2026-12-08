@@ -169,7 +169,6 @@ export interface EditorMessages extends ViewerMessages {
   moveStepLater: string;
   playAll: string;
   playAllHint: string;
-  playStep: string;
   stepAdded: string;
   stepDeleted: string;
   stepMoved: string;
