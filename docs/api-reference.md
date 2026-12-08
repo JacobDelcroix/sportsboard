@@ -116,7 +116,7 @@ Image options accept `width`, `pixelRatio`, `type`, and `quality`. A supplied ou
 
 ### Sequences of steps
 
-An exercise or play made of several diagrams can be edited as one sequence. The editor manages the steps (a column beside the board, or a strip under it on small screens; titles, order, new steps continuing from the previous one, per-step undo) and returns every step.
+An exercise or play made of several diagrams can be edited as one sequence. The editor manages the steps (a column beside the board, folded into one line under it on phones; titles, order, new steps continuing from the previous one, per-step undo) and returns every step.
 
 ```ts
 interface SequenceDocument {

@@ -8,7 +8,8 @@ All notable changes to SportsBoard are documented in this file. The project foll
 
 ### Changed
 
-- More room for the board in the editor: a lower top bar, a denser palette (four objects per row, movements on two columns, tighter spacing) and, on wide editors, the steps in a column beside the board instead of a strip under it. Below 1025 px the strip stays under the board.
+- More room for the board in the editor: a lower top bar, a denser palette (four objects per row, movements on two columns, tighter spacing) and, from 681 px wide (tablets included), the steps in a column beside the board instead of a strip under it.
+- On phones the steps fold into one line under the board (‹ Step 2/3 – title ›) with a button that unfolds the thumbnails, title and step tools.
 - The step bar no longer has its own play button: the sequence panel's « Preview » plays the step shown and the main button plays them all.
 
 ### Removed

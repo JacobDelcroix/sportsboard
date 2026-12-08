@@ -62,6 +62,7 @@ const ICONS = {
   left: icon('<path d="m15 6-6 6 6 6"/>'),
   right: icon('<path d="m9 6 6 6-6 6"/>'),
   plus: icon('<path d="M12 5v14M5 12h14"/>'),
+  steps: icon('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'),
   inspector: icon('<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>')
 } as const;
 
@@ -231,13 +232,17 @@ export class SportsBoardEditor extends EventTarget {
           </div>
           <div class="sb-editor__steps" hidden>
             <div class="sb-editor__step-bar">
+              <button type="button" class="sb-editor__icon-button sb-editor__step-nav" data-step-action="previous">${ICONS.left}</button>
               <strong class="sb-editor__step-position"></strong>
+              <span class="sb-editor__step-title"></span>
+              <button type="button" class="sb-editor__icon-button sb-editor__step-nav" data-step-action="next">${ICONS.right}</button>
               <span class="sb-editor__step-tools">
                 <button type="button" class="sb-editor__icon-button" data-step-action="earlier">${ICONS.left}</button>
                 <button type="button" class="sb-editor__icon-button" data-step-action="later">${ICONS.right}</button>
                 <button type="button" class="sb-editor__icon-button" data-step-action="delete">${ICONS.delete}</button>
                 <button type="button" class="sb-editor__icon-button" data-step-action="insert">${ICONS.plus}</button>
               </span>
+              <button type="button" class="sb-editor__icon-button sb-editor__step-toggle" data-step-action="toggle-list" aria-expanded="false">${ICONS.steps}</button>
               <input type="text" class="sb-editor__step-caption" data-step-field="caption" maxlength="120">
             </div>
             <ol class="sb-editor__step-list"></ol>
@@ -1008,7 +1013,7 @@ export class SportsBoardEditor extends EventTarget {
     const caption = this.query<HTMLInputElement>('[data-step-field="caption"]');
     caption.placeholder = this.messages.stepCaptionPlaceholder;
     caption.ariaLabel = this.messages.stepCaption;
-    for (const [action, label] of [['earlier', this.messages.moveStepEarlier], ['later', this.messages.moveStepLater], ['delete', this.messages.deleteStep], ['insert', this.messages.insertStep]] as const) {
+    for (const [action, label] of [['earlier', this.messages.moveStepEarlier], ['later', this.messages.moveStepLater], ['delete', this.messages.deleteStep], ['insert', this.messages.insertStep], ['previous', this.messages.previousStep], ['next', this.messages.nextStep], ['toggle-list', this.messages.showSteps]] as const) {
       const button = this.query<HTMLButtonElement>(`[data-step-action="${action}"]`);
       button.title = button.ariaLabel = label;
     }
@@ -1308,10 +1313,22 @@ export class SportsBoardEditor extends EventTarget {
     switch (action) {
       case 'add': return this.addStep(this.steps ? this.steps.length - 1 : 0);
       case 'insert': return this.addStep();
+      case 'previous': return this.setActiveStep(this.activeStep - 1);
+      case 'next': return this.setActiveStep(this.activeStep + 1);
+      case 'toggle-list': return this.toggleStepList();
       case 'delete': return this.deleteStep();
       case 'earlier': return this.moveStep(-1);
       case 'later': return this.moveStep(1);
     }
+  }
+
+  /** Small screens show one line under the board; this unfolds every step and its tools. */
+  private toggleStepList(open = !this.root.hasAttribute('data-steps-open')): void {
+    this.root.toggleAttribute('data-steps-open', open);
+    const button = this.query<HTMLButtonElement>('[data-step-action="toggle-list"]');
+    button.setAttribute('aria-expanded', String(open));
+    button.title = button.ariaLabel = open ? this.messages.hideSteps : this.messages.showSteps;
+    if (open) this.root.querySelector('.sb-editor__step.is-active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
 
   /** A new step right after the given one (the active one by default), starting where that one ends. */
@@ -1360,6 +1377,7 @@ export class SportsBoardEditor extends EventTarget {
     if (caption.trim()) step.caption = caption; else delete step.caption;
     const label = this.root.querySelector<HTMLElement>(`.sb-editor__step[data-step="${this.activeStep}"] .sb-editor__step-name`);
     if (label) label.textContent = this.stepName(this.activeStep);
+    this.query<HTMLElement>('.sb-editor__step-title').textContent = this.stepName(this.activeStep);
     this.emitChange();
   }
 
@@ -1404,9 +1422,10 @@ export class SportsBoardEditor extends EventTarget {
     }).join('') + `<li><button type="button" class="sb-editor__step-add" data-step-action="add" title="${escapeHtml(this.messages.addStepHint)}" ${steps.length >= MAX_SEQUENCE_STEPS ? 'disabled' : ''}>${ICONS.plus}<span>${escapeHtml(this.messages.addStep)}</span></button></li>`;
     list.querySelector('.is-active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     this.query<HTMLElement>('.sb-editor__step-position').textContent = this.message('stepPosition', { number: this.activeStep + 1, count: steps.length });
+    this.query<HTMLElement>('.sb-editor__step-title').textContent = this.stepName(this.activeStep);
     const caption = this.query<HTMLInputElement>('[data-step-field="caption"]');
     if (document.activeElement !== caption) caption.value = steps[this.activeStep].caption ?? '';
-    for (const [action, disabled] of [['earlier', this.activeStep === 0], ['later', this.activeStep === steps.length - 1], ['delete', steps.length < 2]] as const) {
+    for (const [action, disabled] of [['earlier', this.activeStep === 0], ['later', this.activeStep === steps.length - 1], ['delete', steps.length < 2], ['previous', this.activeStep === 0], ['next', this.activeStep === steps.length - 1]] as const) {
       this.query<HTMLButtonElement>(`[data-step-action="${action}"]`).disabled = disabled;
     }
     this.scheduleThumbnails(0);

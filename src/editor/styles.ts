@@ -25,7 +25,7 @@ export const EDITOR_STYLES = `
 .sb-editor__save { min-height:36px; display:inline-flex; align-items:center; gap:8px; border:1px solid #60a5fa; border-radius:10px; background:var(--sb-accent); color:#fff; padding:7px 14px; font-size:12px; font-weight:800; box-shadow:0 7px 20px rgba(37,99,235,.34); transition:.16s ease; }
 .sb-editor__save:hover { background:#1d4ed8; transform:translateY(-1px); }
 .sb-editor__save svg { width:17px; height:17px; }
-.sb-editor__preview-button { min-height:36px; display:inline-flex; align-items:center; gap:7px; border:1px solid #f97316; border-radius:10px; background:#f97316; padding:6px 12px; color:#fff; font-size:11px; font-weight:800; box-shadow:0 7px 20px rgba(249,115,22,.3); transition:.16s ease; }
+.sb-editor__preview-button { min-height:36px; display:inline-flex; white-space:nowrap; align-items:center; gap:7px; border:1px solid #f97316; border-radius:10px; background:#f97316; padding:6px 12px; color:#fff; font-size:11px; font-weight:800; box-shadow:0 7px 20px rgba(249,115,22,.3); transition:.16s ease; }
 .sb-editor__preview-button:hover { background:#ea580c; }
 .sb-editor__preview-button svg { width:15px; height:15px; }
 .sb-editor__preview-button[aria-pressed="true"] { background:#172033; border-color:#f97316; color:#fdba74; }
@@ -247,6 +247,7 @@ export const EDITOR_STYLES = `
 .sb-editor[data-sequence] .sb-editor__workspace { --sb-board-reserved:142px; }
 .sb-editor__steps { width:min(100%,920px); flex:none; margin-top:12px; }
 .sb-editor__step-bar { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+.sb-editor__step-nav, .sb-editor__step-title, .sb-editor__step-toggle { display:none; }
 .sb-editor__step-position { flex:none; color:#334155; font-size:12px; font-weight:900; font-variant-numeric:tabular-nums; }
 .sb-editor__step-caption { min-width:0; flex:1; height:34px; border:1px solid #d7e0e9; border-radius:9px; background:#fff; padding:6px 10px; color:var(--sb-ink); font-size:12px; outline:none; }
 .sb-editor__step-caption:focus { border-color:#60a5fa; box-shadow:0 0 0 3px rgba(59,130,246,.12); }
@@ -268,15 +269,26 @@ export const EDITOR_STYLES = `
 .sb-editor__step-add:hover { background:#dbeafe; }
 .sb-editor__step-add:disabled { opacity:.45; cursor:not-allowed; }
 @container sb-editor (max-width:680px) {
-  .sb-editor[data-sequence] .sb-editor__workspace { --sb-board-reserved:170px; }
+  .sb-editor[data-sequence] .sb-editor__workspace { --sb-board-reserved:64px; }
+  .sb-editor[data-sequence][data-steps-open] .sb-editor__workspace { --sb-board-reserved:170px; }
+  .sb-editor:not([data-steps-open]) .sb-editor__step-bar { margin-bottom:0; border:1px solid #d7e0e9; border-radius:12px; background:#fff; padding:4px; }
+  .sb-editor:not([data-steps-open]) .sb-editor__step-tools, .sb-editor:not([data-steps-open]) .sb-editor__step-caption, .sb-editor:not([data-steps-open]) .sb-editor__step-list { display:none; }
+  .sb-editor[data-steps-open] .sb-editor__step-nav, .sb-editor[data-steps-open] .sb-editor__step-title { display:none; }
+  .sb-editor:not([data-steps-open]) .sb-editor__step-bar { flex-wrap:nowrap; }
+  .sb-editor__step-nav, .sb-editor__step-toggle { display:grid; width:40px; height:40px; flex:0 0 40px; color:#334155; }
+  .sb-editor__step-nav:hover, .sb-editor__step-toggle:hover { background:#f1f5f9; color:#0f172a; }
+  .sb-editor__step-title { display:block; min-width:0; flex:1; overflow:hidden; color:#475569; font-size:13px; font-weight:650; text-overflow:ellipsis; white-space:nowrap; }
+  .sb-editor__step-toggle { border:1px solid #d7e0e9; }
+  .sb-editor__step-toggle[aria-expanded="true"] { border-color:#2563eb; background:#eff6ff; color:#1d4ed8; }
+
   .sb-editor__step-bar { flex-wrap:wrap; row-gap:6px; }
   .sb-editor__step-tools { margin-left:auto; }
   .sb-editor__step-caption { order:1; flex:1 0 100%; height:40px; font-size:16px; }
   .sb-editor__step-tools .sb-editor__icon-button { width:40px; height:40px; flex-basis:40px; }
   .sb-editor__step, .sb-editor__step-add { width:96px; height:68px; }
 }
-/* Wide screens: the steps make a column beside the board, which keeps all the height. */
-@container sb-editor (min-width:1025px) {
+/* Tablets and wider: the steps make a column beside the board, which keeps all the height. */
+@container sb-editor (min-width:681px) {
   .sb-editor[data-sequence] .sb-editor__workspace { --sb-board-reserved:0px; display:grid; grid-template-columns:188px minmax(0,1fr); grid-template-rows:minmax(0,1fr); gap:16px; align-items:center; justify-items:center; padding:14px 18px 14px 14px; overflow:hidden; }
   .sb-editor[data-sequence] .sb-editor__board-frame { grid-column:2; grid-row:1; }
   .sb-editor__steps { grid-column:1; grid-row:1; align-self:stretch; justify-self:stretch; width:auto; min-height:0; display:flex; flex-direction:column; margin:0; border:1px solid var(--sb-line); border-radius:13px; background:rgba(248,250,252,.82); padding:9px; box-shadow:0 6px 18px rgba(15,23,42,.06); }
@@ -292,6 +304,15 @@ export const EDITOR_STYLES = `
   .sb-editor__step, .sb-editor__step-add { width:100%; height:auto; aspect-ratio:3 / 2; }
   .sb-editor__step-add { aspect-ratio:auto; min-height:40px; flex-direction:row; gap:6px; }
   .sb-editor__step-add svg { width:16px; height:16px; }
+}
+/* Tablets: the board panel is one of three, and the bottom navigation needs room. */
+@container sb-editor (min-width:681px) and (max-width:1024px) {
+  .sb-editor[data-sequence]:not([data-mobile-panel="board"]) .sb-editor__workspace { display:none; }
+  .sb-editor[data-sequence] .sb-editor__workspace { grid-template-columns:168px minmax(0,1fr); gap:14px; padding:14px 14px 86px 12px; }
+  .sb-editor__step-position, .sb-editor__step-tools { grid-column:1 / -1; }
+  .sb-editor__step-tools { justify-content:space-between; }
+  .sb-editor__step-tools .sb-editor__icon-button { width:34px; height:34px; flex-basis:34px; }
+  .sb-editor__step-caption { height:36px; font-size:16px; }
 }
 `;
 
