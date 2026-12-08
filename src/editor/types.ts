@@ -167,6 +167,7 @@ export interface EditorMessages extends ViewerMessages {
   nextStep: string;
   showSteps: string;
   hideSteps: string;
+  renameStep: string;
   deleteStep: string;
   deleteStepConfirm: string;
   moveStepEarlier: string;
