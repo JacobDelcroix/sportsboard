@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest';
+import type { BoardDocument, BoardElement } from '../src/core/index.js';
+import { buildTimeline, buildTransition, inferBeats, resolveBeats, withBeats } from '../src/animation/index.js';
+
+const attacker = (id: string, x: number, y: number, number: number): BoardElement => ({ id, type: 'basketball.attacker', x, y, data: { number } });
+const ball = (holder: string): BoardElement => ({ id: 'ball', type: 'basketball.ball', x: 0, y: 0, attachment: { element: holder, anchor: { x: .94, y: .28 } } });
+const arrow = (id: string, movement: string, from: BoardElement['from'], to: BoardElement['to'], extra: Partial<BoardElement> = {}): BoardElement => ({
+  id, type: 'core.connector', from, to, data: { movement }, ...extra
+});
+const doc = (...elements: BoardElement[]): BoardDocument => ({ schema: 'sportsboard', version: 1, surface: { type: 'basketball.halfcourt' }, elements });
+const find = (document: BoardDocument, id: string): BoardElement | undefined => document.elements.find(element => element.id === id);
+
+describe('beat proposals', () => {
+  it('orders two passes in the same step along the ball', () => {
+    const document = doc(
+      attacker('p1', .5, .8, 1), attacker('p2', .2, .6, 2), attacker('p3', .8, .6, 3), ball('p1'),
+      arrow('second', 'pass', { element: 'p2' }, { element: 'p3' }),
+      arrow('first', 'pass', { element: 'p1' }, { element: 'p2' })
+    );
+    const beats = inferBeats(document);
+    expect(beats.get('first')).toBe(1);
+    expect(beats.get('second')).toBe(2);
+  });
+
+  it('plays a give and go: pass first, then the cut, the pass back arriving with the cutter, then the shot', () => {
+    const document = doc(
+      attacker('p1', .5, .8, 1), attacker('p2', .2, .6, 2), ball('p1'),
+      arrow('pass', 'pass', { element: 'p1' }, { element: 'p2' }),
+      arrow('cut', 'run', { element: 'p1' }, { x: .5, y: .25 }),
+      arrow('back', 'pass', { element: 'p2' }, { x: .5, y: .25 }),
+      arrow('shot', 'shot', { x: .5, y: .25 }, { x: .5, y: .08 })
+    );
+    const beats = inferBeats(document);
+    expect(beats.get('pass')).toBe(1);
+    expect(beats.get('cut')).toBe(2);
+    expect(beats.get('back')).toBe(2);
+    expect(beats.get('shot')).toBe(3);
+  });
+
+  it('keeps the beats the coach chose and fits new arrows around them', () => {
+    const document = doc(
+      attacker('p1', .5, .8, 1), attacker('p2', .2, .6, 2), ball('p1'),
+      arrow('cut', 'run', { element: 'p2' }, { x: .3, y: .3 }, { data: { movement: 'run', beat: 3 } }),
+      arrow('pass', 'pass', { element: 'p1' }, { x: .3, y: .3 })
+    );
+    const beats = resolveBeats(document);
+    expect(beats.get('cut')).toBe(1);
+    expect(beats.get('pass')).toBe(1);
+    const stored = withBeats(document, new Map([['cut', 2], ['pass', 1]]));
+    expect(resolveBeats(stored)).toEqual(new Map([['cut', 2], ['pass', 1]]));
+  });
+
+  it('lets the ball handler use a screen once it is set', () => {
+    const document = doc(
+      attacker('p1', .5, .7, 1), attacker('p5', .3, .4, 5), ball('p1'),
+      arrow('screen', 'screen', { element: 'p5' }, { x: .45, y: .62 }),
+      arrow('drive', 'dribble', { element: 'p1' }, { x: .3, y: .35 }, { waypoints: [{ x: .4, y: .6 }] })
+    );
+    const beats = inferBeats(document);
+    expect(beats.get('screen')).toBe(1);
+    expect(beats.get('drive')).toBe(2);
+  });
+});
+
+describe('timeline', () => {
+  const layup = doc(
+    attacker('p1', .5, .8, 1), attacker('p2', .2, .6, 2), ball('p1'),
+    arrow('pass', 'pass', { element: 'p1' }, { element: 'p2' }, { data: { movement: 'pass', beat: 1 } }),
+    arrow('drive', 'dribble', { element: 'p2' }, { x: .42, y: .22 }, { data: { movement: 'dribble', beat: 2 } }),
+    arrow('shot', 'shot', { x: .42, y: .22 }, { x: .5, y: .08 }, { data: { movement: 'shot', beat: 3 } })
+  );
+
+  it('sends the ball along the pass, lets the receiver dribble with it, then shoots it', () => {
+    const timeline = buildTimeline(layup, { ratio: 1.2 });
+    expect(timeline.beats.map(beat => beat.beat)).toEqual([1, 2, 3]);
+    const [pass, drive, shot] = timeline.beats;
+
+    const midPass = timeline.frameAt((pass.start + pass.end) / 2);
+    const flying = find(midPass, 'ball')!;
+    expect(flying.attachment).toBeUndefined();
+    expect(flying.x!).toBeGreaterThan(.2);
+    expect(flying.x!).toBeLessThan(.55);
+
+    const midDrive = timeline.frameAt((drive.start + drive.end) / 2);
+    expect(find(midDrive, 'ball')!.attachment?.element).toBe('p2');
+    expect(find(midDrive, 'p2')!.y!).toBeLessThan(.6);
+    expect(find(midDrive, 'pass')).toBeUndefined();
+    expect(find(midDrive, 'drive')!.style?.trimStart).toBeGreaterThan(0);
+
+    const midShot = timeline.frameAt(shot.start + 400);
+    const shotBall = find(midShot, 'ball')!;
+    expect(shotBall.attachment).toBeUndefined();
+    expect(shotBall.width!).toBeGreaterThan(.042);
+
+    const end = timeline.endState();
+    expect(find(end, 'ball')!.attachment).toBeUndefined();
+    expect(find(end, 'ball')!.y!).toBeCloseTo(.08, 2);
+    expect(find(end, 'p2')!.x!).toBeCloseTo(.42, 2);
+    expect(end.elements.some(element => element.type === 'core.connector')).toBe(false);
+  });
+
+  it('plays the arrows of a last step too: a layup on its own is animated', () => {
+    const timeline = buildTimeline(layup, { ratio: 1.2 });
+    expect(timeline.duration).toBeGreaterThan(2000);
+    expect(timeline.beatAt(timeline.beats[2].start + 10)).toBe(3);
+  });
+
+  it('times a pass into a cut to land with the cutter', () => {
+    const document = doc(
+      attacker('p1', .5, .8, 1), attacker('p2', .2, .5, 2), ball('p1'),
+      arrow('cut', 'run', { element: 'p2' }, { x: .45, y: .25 }),
+      arrow('lead', 'pass', { element: 'p1' }, { x: .45, y: .25 })
+    );
+    const timeline = buildTimeline(document);
+    expect(timeline.beats).toHaveLength(1);
+    const end = timeline.endState();
+    expect(find(end, 'ball')!.attachment?.element).toBe('p2');
+    const early = timeline.frameAt(80);
+    expect(find(early, 'ball')!.attachment?.element).toBe('p1');
+  });
+
+  it('glides players moved without an arrow in the next step', () => {
+    const first = doc(attacker('p1', .5, .8, 1), { id: 'd1', type: 'basketball.defender', x: .5, y: .7, data: { number: 1 } }, arrow('cut', 'run', { element: 'p1' }, { x: .5, y: .3 }));
+    const next = doc(attacker('p1', .5, .3, 1), { id: 'd1', type: 'basketball.defender', x: .5, y: .4, data: { number: 1 } });
+    const timeline = buildTimeline(first, { next });
+    const middle = timeline.frameAt(timeline.duration / 2);
+    expect(find(middle, 'd1')!.y!).toBeLessThan(.7);
+    expect(find(middle, 'd1')!.y!).toBeGreaterThan(.4);
+    expect(buildTransition(timeline.endState(), next).duration).toBe(0);
+  });
+
+  it('is still for a step without arrows', () => {
+    expect(buildTimeline(doc(attacker('p1', .5, .5, 1))).duration).toBe(0);
+  });
+});

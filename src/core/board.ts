@@ -1,12 +1,12 @@
 import Konva from 'konva';
-import { History } from './history.js';
+import { History, type HistoryState } from './history.js';
 import { constrainTransformerBox, requestsWheelZoom } from './interactions.js';
 import { Registry } from './registry.js';
-import { isElementEndpoint, registerBuiltins } from './builtins.js';
+import { CoreElements, isElementEndpoint, registerBuiltins } from './builtins.js';
 import { detachElementReferences } from './references.js';
 import { MODE_PRESETS } from './types.js';
 import { validateBoardDocument } from './validation.js';
-import type { BoardChangeDetail, BoardDocument, BoardElement, BoardElementActivateDetail, BoardImageOptions, BoardMode, BoardModeDetail, BoardMutationOptions, BoardOptions, BoardPermissions, BoardUIState, BoardViewportDetail, ElementInput, Endpoint, PermissionOverrides, Point } from './types.js';
+import type { BoardChangeDetail, BoardDocument, BoardElement, BoardElementActivateDetail, BoardImageOptions, BoardMode, BoardModeDetail, BoardMutationOptions, BoardOptions, BoardPermissions, BoardUIState, BoardViewportDetail, ElementInput, Endpoint, PermissionOverrides, Point, RenderContext } from './types.js';
 
 const clone = <T>(value: T): T => structuredClone(value);
 const id = (): string => globalThis.crypto?.randomUUID?.() ?? `sb-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -52,6 +52,8 @@ export class SportsBoard extends EventTarget {
   private options: BoardOptions;
   private interactive: boolean;
   private resizeObserver?: ResizeObserver;
+  private savedDocument?: BoardDocument;
+  private ghost: BoardElement[] | null = null;
   private resizeFrame?: number;
   private connectorRenderFrame?: number;
   private dirtyConnectorIds: Set<string> | null = new Set();
@@ -104,7 +106,28 @@ export class SportsBoard extends EventTarget {
     this.dispatchEvent(new CustomEvent<BoardModeDetail>('modechange', { detail: { mode, permissions: this.getPermissions() as BoardPermissions } }));
   }
   setPermissions(overrides: PermissionOverrides): void { this.overrides = { ...overrides }; this.setMode(this.mode, this.overrides); }
-  getDocument(): BoardDocument { return clone(this.document); }
+  getDocument(): BoardDocument { return clone(this.savedDocument ?? this.document); }
+  /** True while an animation frame is drawn instead of the document. */
+  isShowingFrame(): boolean { return this.savedDocument !== undefined; }
+  /**
+   * Draws a temporary document (an animation frame) without touching the real
+   * document, its history or the change events. Call endFrame() to go back.
+   */
+  showFrame(frame: BoardDocument): void {
+    if (!this.savedDocument) {
+      this.savedDocument = this.document;
+      this.clearSelection();
+    }
+    this.document = clone(frame);
+    if (!this.resize()) this.render();
+  }
+  /** Leaves animation frames and draws the real document again. */
+  endFrame(redraw = true): void {
+    if (!this.savedDocument) return;
+    if (redraw) this.document = this.savedDocument;
+    this.savedDocument = undefined;
+    if (redraw && !this.resize()) this.render();
+  }
   getUIState(): Readonly<BoardUIState> { return clone(this.ui); }
   setZoom(zoom: number, anchor: Point = { x: this.stage.width() / 2, y: this.stage.height() / 2 }): number {
     const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
@@ -130,7 +153,7 @@ export class SportsBoard extends EventTarget {
     const point = this.viewportToBoard({ x: clientX - rect.left, y: clientY - rect.top });
     return clampPoint({ x: point.x / this.stage.width(), y: point.y / this.stage.height() });
   }
-  toJSON(pretty = false): string { return JSON.stringify(this.document, null, pretty ? 2 : undefined); }
+  toJSON(pretty = false): string { return JSON.stringify(this.savedDocument ?? this.document, null, pretty ? 2 : undefined); }
   toCanvas(options: BoardImageOptions = {}): HTMLCanvasElement {
     const pixelRatio = options.width && options.width > 0 ? options.width / this.stage.width() : Math.max(.1, options.pixelRatio ?? 1);
     return this.withExportViewport(() => this.stage.toCanvas({ pixelRatio, imageSmoothingEnabled: true }));
@@ -148,12 +171,17 @@ export class SportsBoard extends EventTarget {
     validateBoardDocument(parsed, this.registry);
     const previous = this.document;
     this.document = clone(parsed);
-    try { this.resize(); }
+    this.endFrame(false);
+    try { if (!this.resize()) this.render(); }
     catch (error) { this.document = previous; this.resize(); throw error; }
     this.history.clear();
     this.clearSelection();
     this.emitChange('content');
   }
+  /** The undo and redo stacks, to keep them while another document is loaded. */
+  getHistory(): HistoryState { return this.history.snapshot(); }
+  /** Puts undo and redo stacks back, after load() cleared them. */
+  setHistory(state: HistoryState): void { this.history.restore(state); }
   setMeta(meta: BoardDocument['meta'], options: BoardMutationOptions = {}): void {
     this.require('editProperties');
     const next = clone(this.document);
@@ -277,7 +305,11 @@ export class SportsBoard extends EventTarget {
   }
 
   private resolvePermissions(): BoardPermissions { return { ...MODE_PRESETS[this.mode], ...this.overrides }; }
-  private require(permission: keyof BoardPermissions): void { if (!this.permissions[permission]) throw new Error(`Action denied: permission '${permission}' is disabled in ${this.mode} mode`); }
+  private require(permission: keyof BoardPermissions): void {
+    if (!this.permissions[permission]) throw new Error(`Action denied: permission '${permission}' is disabled in ${this.mode} mode`);
+    // A change always applies to the real document, never to an animation frame.
+    this.endFrame();
+  }
   private indexOf(elementId: string): number { const index = this.document.elements.findIndex(item => item.id === elementId); if (index < 0) throw new Error(`Unknown element: ${elementId}`); return index; }
   private commit(): void { this.history.push(this.document); }
   private emitChange(kind: BoardChangeDetail['kind'] = 'content'): void {
@@ -326,14 +358,16 @@ export class SportsBoard extends EventTarget {
     });
   }
 
-  private resize(): void {
+  /** Returns true when the stage size changed and the board was redrawn. */
+  private resize(): boolean {
     const width = this.options.width ?? this.container.clientWidth;
     const surface = this.registry.getSurface(this.document.surface.type);
     const height = this.options.height ?? width / surface.ratio;
-    if (width <= 0 || height <= 0 || (width === this.stage.width() && height === this.stage.height())) return;
+    if (width <= 0 || height <= 0 || (width === this.stage.width() && height === this.stage.height())) return false;
     this.stage.size({ width, height });
     this.clampPan();
     this.render();
+    return true;
   }
   private render(): void {
     if (this.connectorRenderFrame !== undefined) { cancelAnimationFrame(this.connectorRenderFrame); this.connectorRenderFrame = undefined; }
@@ -346,6 +380,7 @@ export class SportsBoard extends EventTarget {
     renderedSurface.listening(false);
     this.backgroundLayer.add(renderedSurface);
     const context = this.renderContext();
+    if (!this.savedDocument) this.renderGhost(context);
     for (const element of this.document.elements) {
       const definition = this.registry.getElement(element.type);
       if (definition.layer === 'connectors') continue;
@@ -411,12 +446,44 @@ export class SportsBoard extends EventTarget {
     this.renderConnectors();
     this.syncTransformer(); this.stage.batchDraw();
   }
-  private renderContext(): { width: number; height: number; resolveEndpoint: (endpoint: Endpoint, toward?: Point, margin?: number) => Point } {
+  private renderContext(): RenderContext {
     return {
       width: this.stage.width(),
       height: this.stage.height(),
-      resolveEndpoint: (endpoint, toward, margin) => this.resolveEndpoint(endpoint, toward, margin)
+      resolveEndpoint: (endpoint, toward, margin) => this.resolveEndpoint(endpoint, toward, margin),
+      beatBadges: this.showBeatBadges()
     };
+  }
+
+  /**
+   * Faint copies of elements drawn under the board, e.g. where players stood at the
+   * end of the previous step. Not part of the document; pass null to remove them.
+   */
+  setGhost(elements: BoardElement[] | null): void {
+    this.ghost = elements?.length ? clone(elements) : null;
+    if (!this.resize()) this.render();
+  }
+
+  private renderGhost(context: RenderContext): void {
+    for (const element of this.ghost ?? []) {
+      if (element.attachment || typeof element.x !== 'number') continue;
+      const definition = this.registry.getElement(element.type);
+      if (definition.layer === 'connectors') continue;
+      const node = definition.render(element, context);
+      node.setAttrs({ opacity: .26, listening: false, name: 'sportsboard-ghost' });
+      this.backgroundLayer.add(node);
+    }
+  }
+
+  /** Sequence numbers are only worth drawing when the movements happen in more than one beat. */
+  private showBeatBadges(): boolean {
+    const beats = new Set<number>();
+    for (const element of this.document.elements) {
+      if (element.type !== CoreElements.connector) continue;
+      const beat = Number(element.data?.beat);
+      if (Number.isInteger(beat) && beat > 0) beats.add(beat);
+    }
+    return beats.size > 1;
   }
 
   private logicalConnectorRoute(element: BoardElement): Point[] {
@@ -439,6 +506,10 @@ export class SportsBoard extends EventTarget {
       if (this.interactive) {
         node.on('pointerdown', event => { if (this.mode === 'viewer') return; event.cancelBubble = true; if (this.permissions.select) this.select(element.id); });
         node.on('dblclick dbltap', event => { event.cancelBubble = true; this.activateElement(element.id); });
+        node.on('click tap', event => {
+          if (this.mode === 'viewer' || !event.target.findAncestor('.sportsboard-beat-badge', true)) return;
+          this.dispatchEvent(new CustomEvent<BoardElementActivateDetail>('beatbadgeactivate', { detail: { elementId: element.id } }));
+        });
       }
       this.nodeById.set(element.id, node);
       this.connectorLayer.add(renderedNode);

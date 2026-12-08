@@ -1,6 +1,7 @@
 import Konva from 'konva';
 import { Registry } from './registry.js';
 import type { BoardElement, Endpoint, RenderContext } from './types.js';
+import { pointDistance, smoothRoute, trimRoute, type PixelPoint } from './route.js';
 
 const routePoints = (element: BoardElement, context: RenderContext): number[] => {
   const fromEndpoint = element.from ?? { x: element.x ?? 0, y: element.y ?? 0 };
@@ -15,7 +16,6 @@ const routePoints = (element: BoardElement, context: RenderContext): number[] =>
   return [from, ...waypoints, to].flatMap(point => [point.x * context.width, point.y * context.height]);
 };
 
-interface PixelPoint { x: number; y: number }
 
 export const CoreElements = Object.freeze({
   connector: 'core.connector',
@@ -25,81 +25,6 @@ export const CoreElements = Object.freeze({
   hurdle: 'core.hurdle',
   pole: 'core.pole'
 });
-
-const pointDistance = (from: PixelPoint, to: PixelPoint): number => Math.hypot(to.x - from.x, to.y - from.y);
-const interpolate = (from: PixelPoint, to: PixelPoint, progress: number): PixelPoint => ({
-  x: from.x + (to.x - from.x) * progress,
-  y: from.y + (to.y - from.y) * progress
-});
-
-const pixelPoints = (points: number[]): PixelPoint[] => {
-  const result: PixelPoint[] = [];
-  for (let index = 0; index < points.length; index += 2) result.push({ x: points[index], y: points[index + 1] });
-  return result;
-};
-
-const resampleRoute = (points: PixelPoint[], interval = 2): PixelPoint[] => {
-  if (points.length < 2) return points;
-  const distances = [0];
-  for (let index = 1; index < points.length; index += 1) distances[index] = distances[index - 1] + pointDistance(points[index - 1], points[index]);
-  const total = distances.at(-1) ?? 0;
-  if (total < .01) return [points[0], points.at(-1)!];
-  const result = [points[0]];
-  let segment = 1;
-  for (let distance = interval; distance < total; distance += interval) {
-    while (segment < distances.length - 1 && distances[segment] < distance) segment += 1;
-    const fromDistance = distances[segment - 1];
-    const segmentLength = distances[segment] - fromDistance;
-    result.push(interpolate(points[segment - 1], points[segment], segmentLength ? (distance - fromDistance) / segmentLength : 0));
-  }
-  result.push(points.at(-1)!);
-  return result;
-};
-
-/**
- * Rounds every direction change without the overshoot produced by a
- * Catmull-Rom spline when two handles are close together. The radius is always
- * bounded by its adjacent segments, so the route cannot loop or move back
- * behind a handle.
- */
-const smoothRoute = (route: number[], tension: number): PixelPoint[] => {
-  const controls = pixelPoints(route);
-  if (controls.length < 2) return controls;
-  if (controls.length < 3 || tension <= 0) return resampleRoute(controls);
-  const path: PixelPoint[] = [controls[0]];
-  for (let index = 1; index < controls.length - 1; index += 1) {
-    const previous = controls[index - 1];
-    const corner = controls[index];
-    const next = controls[index + 1];
-    const incoming = pointDistance(previous, corner);
-    const outgoing = pointDistance(corner, next);
-    if (incoming < .5 || outgoing < .5) {
-      path.push(corner);
-      continue;
-    }
-    const radius = Math.min(incoming * .44, outgoing * .44, 72 * tension);
-    const entry = {
-      x: corner.x - (corner.x - previous.x) / incoming * radius,
-      y: corner.y - (corner.y - previous.y) / incoming * radius
-    };
-    const exit = {
-      x: corner.x + (next.x - corner.x) / outgoing * radius,
-      y: corner.y + (next.y - corner.y) / outgoing * radius
-    };
-    path.push(entry);
-    const curveSteps = Math.max(4, Math.ceil((pointDistance(entry, corner) + pointDistance(corner, exit)) / 4));
-    for (let step = 1; step <= curveSteps; step += 1) {
-      const progress = step / curveSteps;
-      const inverse = 1 - progress;
-      path.push({
-        x: inverse * inverse * entry.x + 2 * inverse * progress * corner.x + progress * progress * exit.x,
-        y: inverse * inverse * entry.y + 2 * inverse * progress * corner.y + progress * progress * exit.y
-      });
-    }
-  }
-  path.push(controls.at(-1)!);
-  return resampleRoute(path);
-};
 
 const wavyPoints = (centerline: PixelPoint[], amplitude = 4.25, wavelength = 24, arrowLead = 18): number[] => {
   const distances = [0];
@@ -208,6 +133,37 @@ const withMovementLabel = (
   }));
   label.add(text);
   group.add(label);
+  return group;
+};
+
+const routeLength = (points: PixelPoint[]): number => {
+  let total = 0;
+  for (let index = 1; index < points.length; index += 1) total += pointDistance(points[index - 1], points[index]);
+  return total;
+};
+
+/** Sequence number ("temps") drawn near the start of a movement. */
+const withBeatBadge = (group: Konva.Group, element: BoardElement, centerline: PixelPoint[], color: string, visible: boolean): Konva.Group => {
+  const beat = Number(element.data?.beat);
+  if (!visible || !Number.isInteger(beat) || beat < 1 || centerline.length < 2) return group;
+  const total = routeLength(centerline);
+  const at = Math.min(total * .5, Math.max(22, total * .16));
+  let walked = 0;
+  let point = centerline[0];
+  for (let index = 1; index < centerline.length; index += 1) {
+    const step = pointDistance(centerline[index - 1], centerline[index]);
+    if (walked + step >= at) {
+      const progress = step ? (at - walked) / step : 0;
+      point = { x: centerline[index - 1].x + (centerline[index].x - centerline[index - 1].x) * progress, y: centerline[index - 1].y + (centerline[index].y - centerline[index - 1].y) * progress };
+      break;
+    }
+    walked += step;
+    point = centerline[index];
+  }
+  const badge = new Konva.Group({ x: point.x, y: point.y, name: 'sportsboard-beat-badge' });
+  badge.add(new Konva.Circle({ radius: 9.5, fill: '#ffffff', stroke: color, strokeWidth: 2, shadowColor: '#0f172a', shadowBlur: 3, shadowOpacity: .2 }));
+  badge.add(new Konva.Text({ text: String(beat), x: -9.5, y: -9.5, width: 19, height: 19, align: 'center', verticalAlign: 'middle', fill: color, fontFamily: 'Inter, system-ui, sans-serif', fontSize: 11.5, fontStyle: 'bold', listening: false }));
+  group.add(badge);
   return group;
 };
 
@@ -393,31 +349,46 @@ export function registerBuiltins(registry = new Registry()): Registry {
       const hitWidth = Number.isFinite(configuredHitWidth) ? Math.max(width, configuredHitWidth) : Math.max(22, width + 12);
       const configuredTension = Number(element.style?.tension);
       const tension = Number.isFinite(configuredTension) ? Math.max(0, Math.min(1, configuredTension)) : element.waypoints?.length ? .5 : 0;
-      const centerline = smoothRoute(points, tension);
+      const fullCenterline = smoothRoute(points, tension);
+      const configuredTrim = Number(element.style?.trimStart);
+      const trim = Number.isFinite(configuredTrim) ? Math.max(0, Math.min(.999, configuredTrim)) : 0;
+      const trimmed = trim > 0 ? trimRoute(fullCenterline, trim) : undefined;
+      const centerline = trimmed ? [trimmed.start, ...fullCenterline.slice(trimmed.index)] : fullCenterline;
       const smoothPoints = centerline.flatMap(point => [point.x, point.y]);
-      if (line === 'screen') return withMovementLabel(screenShape(smoothPoints, color, width, 0, hitWidth), element, centerline, color);
-      if (line === 'shot') return withMovementLabel(shotShape(smoothPoints, color, width, 0, hitWidth), element, centerline, color);
+      const finish = (node: Konva.Shape | Konva.Group): Konva.Group => withBeatBadge(
+        withMovementLabel(node, element, trim > 0 ? [] : centerline, color),
+        element,
+        fullCenterline,
+        color,
+        Boolean(context.beatBadges) && trim === 0
+      );
+      if (line === 'screen') return finish(screenShape(smoothPoints, color, width, 0, hitWidth));
+      if (line === 'shot') return finish(shotShape(smoothPoints, color, width, 0, hitWidth));
       const configuredAmplitude = Number(element.style?.waveAmplitude);
       const configuredWavelength = Number(element.style?.wavelength);
       const configuredArrowLead = Number(element.style?.arrowLead);
-      return withMovementLabel(new Konva.Arrow({
-        points: line === 'wavy' ? wavyPoints(
-          centerline,
-          Number.isFinite(configuredAmplitude) ? Math.max(0, configuredAmplitude) : 4.25,
-          Number.isFinite(configuredWavelength) ? Math.max(4, configuredWavelength) : 24,
-          Number.isFinite(configuredArrowLead) ? Math.max(12, configuredArrowLead) : 18
-        ) : smoothPoints,
+      // The wave is computed on the whole route so it stays still while the start is consumed.
+      const wave = line === 'wavy' ? wavyPoints(
+        fullCenterline,
+        Number.isFinite(configuredAmplitude) ? Math.max(0, configuredAmplitude) : 4.25,
+        Number.isFinite(configuredWavelength) ? Math.max(4, configuredWavelength) : 24,
+        Number.isFinite(configuredArrowLead) ? Math.max(12, configuredArrowLead) : 18
+      ) : undefined;
+      const consumedLength = trimmed ? routeLength(fullCenterline) * trim : 0;
+      return finish(new Konva.Arrow({
+        points: wave ? wave.slice((trimmed?.index ?? 0) * 2) : smoothPoints,
         stroke: color,
         fill: color,
         strokeWidth: width,
         hitStrokeWidth: hitWidth,
         dash: line === 'dashed' ? [12, 8] : undefined,
+        dashOffset: line === 'dashed' ? consumedLength : 0,
         pointerLength: 12,
         pointerWidth: 10,
         tension: 0,
         lineCap: 'round',
         lineJoin: 'round'
-      }), element, centerline, color);
+      }));
     }
   });
   registry.registerElement(CoreElements.zone, {

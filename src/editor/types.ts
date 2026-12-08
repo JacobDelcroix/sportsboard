@@ -1,4 +1,4 @@
-import type { BoardDocument, ElementInput, Endpoint, Point, SportsBoard } from '../core/index.js';
+import type { BoardDocument, ElementInput, Endpoint, Point, SequenceDocument, SportsBoard } from '../core/index.js';
 import type { SportsBoardLocale, ViewerMessages, ViewerSportDefinition, ViewerSurface } from '../viewer/index.js';
 
 export type { SportsBoardLocale } from '../viewer/index.js';
@@ -92,6 +92,33 @@ export interface EditorMessages extends ViewerMessages {
   numberUpdated: string;
   textUpdated: string;
   movementUpdated: string;
+  beat: string;
+  beatOption: string;
+  sequence: string;
+  sequenceHint: string;
+  sequenceEmpty: string;
+  newBeat: string;
+  newBeatHint: string;
+  autoOrder: string;
+  autoOrdered: string;
+  preview: string;
+  previewStep: string;
+  previewBeat: string;
+  previewStop: string;
+  moveBeatEarlier: string;
+  moveBeatLater: string;
+  moveActionEarlier: string;
+  moveActionLater: string;
+  beatUpdated: string;
+  actionRun: string;
+  actionDribble: string;
+  actionPass: string;
+  actionPassTo: string;
+  actionShot: string;
+  actionScreen: string;
+  actionSomeone: string;
+  coach: string;
+  defenderShort: string;
   selectionRequired: string;
   elementDeleted: string;
   actionUndone: string;
@@ -112,6 +139,12 @@ export interface EditorMessages extends ViewerMessages {
   helpBasicsAdd: string;
   helpBasicsMove: string;
   helpBasicsZoom: string;
+  helpAnimateTitle: string;
+  helpAnimateBeats: string;
+  helpAnimateOrder: string;
+  helpAnimateBall: string;
+  helpAnimateSteps: string;
+  helpAnimatePlay: string;
   helpShortcutsTitle: string;
   shortcutCopy: string;
   shortcutPaste: string;
@@ -122,10 +155,32 @@ export interface EditorMessages extends ViewerMessages {
   shortcutRotate: string;
   shortcutDeselect: string;
   shortcutHelp: string;
+  steps: string;
+  stepLabel: string;
+  stepPosition: string;
+  stepCaption: string;
+  stepCaptionPlaceholder: string;
+  addStep: string;
+  addStepHint: string;
+  insertStep: string;
+  deleteStep: string;
+  deleteStepConfirm: string;
+  moveStepEarlier: string;
+  moveStepLater: string;
+  playAll: string;
+  playAllHint: string;
+  playStep: string;
+  stepAdded: string;
+  stepDeleted: string;
+  stepMoved: string;
+  stepLimit: string;
 }
 
 export interface SportsBoardEditorOptions {
-  data?: BoardDocument | string;
+  /** One board, or a sequence: every step of an exercise or a play, edited together. */
+  data?: BoardDocument | SequenceDocument | string;
+  /** For a sequence, the step shown first (0-based). */
+  step?: number;
   /** One editor instance owns exactly one sport definition. */
   sport: EditorSportDefinition;
   surface?: string;
@@ -140,8 +195,24 @@ export interface SportsBoardEditorOptions {
 }
 
 export interface EditorSaveDetail {
+  /** The board shown (the active step of a sequence). */
   document: BoardDocument;
+  /** For a sequence, every step. */
+  sequence?: SequenceDocument;
+  /** The sequence when there is one, else the board. */
   json: string;
+}
+
+export interface EditorChangeDetail {
+  document: BoardDocument;
+  sequence?: SequenceDocument;
+  /** The active step of a sequence. */
+  step?: number;
+}
+
+export interface EditorStepChangeDetail {
+  step: number;
+  count: number;
 }
 
 export interface EditorColorOption {

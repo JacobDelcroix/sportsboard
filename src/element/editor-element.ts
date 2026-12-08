@@ -1,5 +1,6 @@
-import type { BoardDocument, BoardImageOptions } from '../core/index.js';
-import { SportsBoardEditor } from '../editor/index.js';
+import { isSequenceDocument, type BoardDocument, type BoardImageOptions, type SequenceDocument } from '../core/index.js';
+import type { SportsBoardThumbnailOptions } from '../viewer/index.js';
+import { SportsBoardEditor, type EditorChangeDetail, type EditorStepChangeDetail } from '../editor/index.js';
 import { createBasketballEditor } from '../sports/basketball/editor.js';
 import type { BasketballMessages } from '../sports/basketball/i18n.js';
 import { createFootballEditor } from '../sports/football/editor.js';
@@ -21,10 +22,12 @@ import type {
   SportsBoardElementChangeDetail,
   SportsBoardElementErrorDetail,
   SportsBoardElementReadyDetail,
-  SportsBoardElementSaveDetail
+  SportsBoardElementSaveDetail,
+  SportsBoardElementStepChangeDetail
 } from './types.js';
 
-const observedAttributes = ['sport', 'locale', 'surface', 'show-save', 'data', 'options'];
+const observedAttributes = ['sport', 'locale', 'surface', 'show-save', 'data', 'options', 'step'];
+type EditorData = BoardDocument | SequenceDocument | string;
 
 /** Complete editing interface for one built-in sport. */
 export class SportsBoardEditorElement extends HTMLElementBase {
@@ -33,7 +36,7 @@ export class SportsBoardEditorElement extends HTMLElementBase {
 
   instance?: SportsBoardEditor;
   private elementOptions: SportsBoardEditorElementOptions = {};
-  private documentData?: BoardDocument | string;
+  private documentData?: EditorData;
   private internals?: ElementInternals;
   private mountQueued = false;
 
@@ -57,9 +60,13 @@ export class SportsBoardEditorElement extends HTMLElementBase {
 
   attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
     if (oldValue === newValue || !this.isConnected) return;
+    if (name === 'step' && this.instance) {
+      if (this.instance.isSequence() && newValue !== null) this.instance.setActiveStep(Number(newValue));
+      return;
+    }
     if (name === 'data') {
       try {
-        this.documentData = newValue ? parseJSON<BoardDocument>(newValue, 'data attribute') : undefined;
+        this.documentData = newValue ? parseJSON<BoardDocument | SequenceDocument>(newValue, 'data attribute') : undefined;
         if (this.documentData !== undefined && this.instance) this.load(this.documentData);
         else this.scheduleMount();
       } catch (value) { this.emitError(value); }
@@ -86,12 +93,13 @@ export class SportsBoardEditorElement extends HTMLElementBase {
     this.scheduleMount();
   }
 
-  get data(): BoardDocument | string | undefined {
-    if (this.instance) return this.instance.getDocument();
+  /** The board, or the whole sequence when the editor holds one. */
+  get data(): EditorData | undefined {
+    if (this.instance) return this.instance.isSequence() ? this.instance.getSequence() : this.instance.getDocument();
     return this.documentData === undefined ? undefined : clone(this.documentData);
   }
 
-  set data(value: BoardDocument | string | undefined) {
+  set data(value: EditorData | undefined) {
     this.documentData = value === undefined ? undefined : clone(value);
     if (value !== undefined && this.instance) this.load(value);
     else this.scheduleMount();
@@ -101,6 +109,22 @@ export class SportsBoardEditorElement extends HTMLElementBase {
   set value(value: string) { this.load(value); }
 
   getDocument(): BoardDocument | undefined { return this.instance?.getDocument(); }
+  /** Every step; a single board comes back as a one-step sequence. */
+  getSequence(): SequenceDocument | undefined { return this.instance?.getSequence(); }
+  /** Edits a sequence, starting on one of its steps. */
+  loadSequence(sequence: SequenceDocument | string, step = 0): void {
+    this.setAttribute('step', String(step));
+    this.load(sequence);
+  }
+  getActiveStep(): number { return this.instance?.getActiveStep() ?? Number(this.getAttribute('step') ?? 0); }
+  setActiveStep(index: number): void { this.instance?.setActiveStep(index); }
+  /** Adds a step after the active one, starting where it ends. */
+  addStep(after?: number): void { this.instance?.addStep(after); }
+  /** An image of one step of the sequence (webp, 640 px wide by default). */
+  renderStepImage(index?: number, options?: Omit<SportsBoardThumbnailOptions, 'data' | 'sport'>): Promise<Blob> {
+    if (!this.instance) return Promise.reject(new Error('SportsBoard editor is not mounted'));
+    return this.instance.renderStepImage(index, options);
+  }
   toJSON(pretty = false): string | undefined { return this.instance?.toJSON(pretty); }
   toCanvas(options?: BoardImageOptions): HTMLCanvasElement | undefined { return this.instance?.toCanvas(options); }
   toDataURL(options?: BoardImageOptions): string | undefined { return this.instance?.toDataURL(options); }
@@ -109,18 +133,20 @@ export class SportsBoardEditorElement extends HTMLElementBase {
     return this.instance.toBlob(options);
   }
 
-  load(data: BoardDocument | string): void {
+  load(data: EditorData): void {
     this.documentData = clone(data);
     if (!this.instance) return this.scheduleMount();
-    this.instance.load(data);
-    this.documentData = this.instance.getDocument();
+    const parsed = typeof data === 'string' ? parseJSON<BoardDocument | SequenceDocument>(data, 'document') : data;
+    if (isSequenceDocument(parsed)) this.instance.loadSequence(parsed, this.requestedStep());
+    else this.instance.load(parsed);
+    this.documentData = this.data;
     this.syncFormValue();
   }
 
   mount(): SportsBoardEditor {
     const options = this.resolveOptions();
     const identity = resolveIdentity(this, options);
-    const data = resolveElementData(this, this.documentData, options.data);
+    const data = resolveElementData<BoardDocument | SequenceDocument>(this, this.documentData, options.data);
     const sport = identity.sport === 'football'
       ? createFootballEditor(identity.locale, options.sportMessages as Partial<FootballMessages>)
       : createBasketballEditor(identity.locale, options.sportMessages as Partial<BasketballMessages>);
@@ -135,9 +161,10 @@ export class SportsBoardEditorElement extends HTMLElementBase {
       showSave: options.showSave,
       saveLabel: options.saveLabel,
       colorPalette: options.colorPalette,
-      onSave: options.onSave
+      onSave: options.onSave,
+      step: this.requestedStep(options.step)
     });
-    this.documentData = this.instance.getDocument();
+    this.documentData = this.data;
     this.bindInstance(this.instance);
     this.syncFormValue();
     emit<SportsBoardElementReadyDetail>(this, 'ready', {
@@ -155,10 +182,15 @@ export class SportsBoardEditorElement extends HTMLElementBase {
   private bindInstance(instance: SportsBoardEditor): void {
     instance.addEventListener('viewportchange', event => emit(this, 'viewportchange', (event as CustomEvent).detail));
     instance.addEventListener('change', event => {
-      const document = (event as CustomEvent<{ document: BoardDocument }>).detail.document;
-      this.documentData = document;
+      const { document, sequence, step } = (event as CustomEvent<EditorChangeDetail>).detail;
+      this.documentData = sequence ?? document;
       this.syncFormValue();
-      emit<SportsBoardElementChangeDetail>(this, 'change', { document, json: JSON.stringify(document) });
+      emit<SportsBoardElementChangeDetail>(this, 'change', { document, sequence, step, json: JSON.stringify(sequence ?? document) });
+    });
+    instance.addEventListener('stepchange', event => {
+      const detail = (event as CustomEvent<EditorStepChangeDetail>).detail;
+      this.documentData = this.data;
+      emit<SportsBoardElementStepChangeDetail>(this, 'stepchange', detail);
     });
     instance.addEventListener('save', event => {
       const detail = (event as CustomEvent<SportsBoardElementSaveDetail>).detail;
@@ -188,6 +220,12 @@ export class SportsBoardEditorElement extends HTMLElementBase {
       try { this.mount(); }
       catch (value) { this.emitError(value); }
     });
+  }
+
+  private requestedStep(fallback?: number): number {
+    const attribute = this.getAttribute('step');
+    const step = attribute !== null ? Number(attribute) : fallback ?? this.elementOptions.step ?? 0;
+    return Number.isFinite(step) ? step : 0;
   }
 
   private syncFormValue(): void { this.internals?.setFormValue(this.toJSON() ?? ''); }

@@ -10,6 +10,7 @@
       "@jacobdelcroix/sportsboard/core": ["./src/core/index.ts"],
       "@jacobdelcroix/sportsboard/viewer": ["./src/viewer/index.ts"],
       "@jacobdelcroix/sportsboard/editor": ["./src/editor/index.ts"],
+      "@jacobdelcroix/sportsboard/animation": ["./src/animation/index.ts"],
       "@jacobdelcroix/sportsboard/element": ["./src/element/index.ts"],
       "@jacobdelcroix/sportsboard/editor/element": ["./src/element/editor-entry.ts"],
       "@jacobdelcroix/sportsboard/viewer/element": ["./src/element/viewer-entry.ts"],

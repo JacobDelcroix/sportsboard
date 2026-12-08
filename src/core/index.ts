@@ -5,3 +5,5 @@ export * from './references.js';
 export * from './history.js';
 export * from './builtins.js';
 export * from './board.js';
+export * from './route.js';
+export * from './sequence.js';

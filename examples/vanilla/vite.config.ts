@@ -15,6 +15,7 @@ export default defineConfig({
       '@jacobdelcroix/sportsboard/core': source('core/index.ts'),
       '@jacobdelcroix/sportsboard/viewer': source('viewer/index.ts'),
       '@jacobdelcroix/sportsboard/editor': source('editor/index.ts'),
+      '@jacobdelcroix/sportsboard/animation': source('animation/index.ts'),
       '@jacobdelcroix/sportsboard/element': source('element/index.ts')
     }
   },
@@ -22,7 +23,8 @@ export default defineConfig({
   build: {
     rollupOptions: {
       input: {
-        index: new URL('index.html', import.meta.url).pathname
+        index: new URL('index.html', import.meta.url).pathname,
+        animation: new URL('animation.html', import.meta.url).pathname
       }
     }
   }

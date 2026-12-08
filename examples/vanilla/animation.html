@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Animation · SportsBoard</title>
+</head>
+<body>
+  <header class="demo-header">
+    <a class="demo-brand" href="/" aria-label="SportsBoard home"><span>SB</span><strong>SportsBoard</strong><small>Animation</small></a>
+    <span class="demo-badge">Local</span>
+  </header>
+  <main class="demo-page">
+    <section class="demo-intro">
+      <div><span class="demo-kicker">Lecture des flèches</span><h1>Animation des étapes</h1><p>Chaque étape joue ses flèches temps par temps. Choisissez un cas, puis Animer.</p></div>
+      <div class="demo-controls" id="cases"></div>
+    </section>
+    <section class="demo-integration" style="display:grid;gap:12px;max-width:900px;margin-inline:auto">
+      <div style="aspect-ratio:4/3;background:#e8d5b5;border-radius:14px;overflow:hidden">
+        <sports-board-viewer id="viewer" sport="basketball" locale="fr" controls="false" style="display:block;width:100%;height:100%"></sports-board-viewer>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button id="prev" class="demo-button" type="button">◀</button>
+        <button id="play" class="demo-button demo-button--primary" type="button">▶ Animer</button>
+        <button id="next" class="demo-button" type="button">▶|</button>
+        <button id="replay" class="demo-button" type="button">Rejouer l'étape</button>
+        <output id="state" style="font-weight:700"></output>
+      </div>
+    </section>
+    <section class="demo-integration" style="max-width:1280px;margin:24px auto;height:760px">
+      <sports-board-editor id="editor" sport="basketball" locale="fr" class="demo-board"></sports-board-editor>
+    </section>
+  </main>
+  <script type="module" src="/src/animation.ts"></script>
+</body>
+</html>

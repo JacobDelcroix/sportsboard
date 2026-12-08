@@ -1,15 +1,28 @@
-import { CoreElements, type SportsBoard, type BoardChangeDetail, type BoardDocument, type BoardElement, type BoardElementActivateDetail, type BoardImageOptions, type Endpoint, type Point, validateBoardDocument } from '../core/index.js';
+import { CoreElements, isSequenceDocument, MAX_SEQUENCE_STEPS, sequenceStepId, validateBoardDocument, validateSequenceDocument, type SportsBoard, type BoardChangeDetail, type BoardDocument, type BoardElement, type BoardElementActivateDetail, type BoardImageOptions, type Endpoint, type HistoryState, type Point, type SequenceDocument, type SequenceStep } from '../core/index.js';
 import { defineSportsBoardViewerElement, SportsBoardViewerElement } from '../element/viewer-element.js';
-import { SportsBoardCanvas } from '../viewer/index.js';
+import { renderSportsBoardThumbnail, renderSportsBoardThumbnailDataURL, SportsBoardCanvas, type SportsBoardThumbnailOptions } from '../viewer/index.js';
+import { actionsOf, buildTimeline, compactBeats, inferBeats, matchElements, resolveBeats, StepPlayer, type StepPlayerState } from '../animation/index.js';
 import { createClipboardElement } from './clipboard.js';
+import { SequencePanel } from './sequence.js';
 import { attachToSelectedMagnetTarget, shouldRefreshColorPalette, steppedRotation } from './change.js';
 import { createCoreEditorTools, movementConversionPatch, type ConvertibleMovement } from './generic-tools.js';
 import { resolveEditorMessages } from './i18n.js';
 import { mountEditorStyles } from './styles.js';
-import type { EditorConnectorTool, EditorElementTool, EditorMessages, EditorSaveDetail, EditorSportDefinition, SportsBoardEditorOptions } from './types.js';
+import type { EditorChangeDetail, EditorConnectorTool, EditorElementTool, EditorMessages, EditorSaveDetail, EditorSportDefinition, EditorStepChangeDetail, SportsBoardEditorOptions } from './types.js';
 
 const clone = <T>(value: T): T => structuredClone(value);
-const parseDocument = (data?: BoardDocument | string): BoardDocument | undefined => data === undefined ? undefined : clone(typeof data === 'string' ? JSON.parse(data) as BoardDocument : data);
+type EditorInput = BoardDocument | SequenceDocument | string;
+const parseInput = (data?: EditorInput): BoardDocument | SequenceDocument | undefined => data === undefined ? undefined : clone(typeof data === 'string' ? JSON.parse(data) as BoardDocument | SequenceDocument : data);
+const withoutMovements = (document: BoardDocument): BoardDocument => {
+  const next = clone(document);
+  next.elements = next.elements.filter(element => element.type !== CoreElements.connector);
+  if (next.meta) {
+    const { notes: _notes, ...meta } = next.meta;
+    next.meta = Object.keys(meta).length ? meta : undefined;
+    if (!next.meta) delete next.meta;
+  }
+  return next;
+};
 const DEFAULT_COLORS = [
   { value: '#0f172a', label: 'Slate 900' }, { value: '#475569', label: 'Slate 600' },
   { value: '#dc2626', label: 'Red 600' }, { value: '#f97316', label: 'Orange 500' },
@@ -45,6 +58,11 @@ const ICONS = {
   save: icon('<path d="M5 4h12l2 2v14H5z"/><path d="M8 4v6h8V4M8 20v-6h8v6"/>'),
   tools: icon('<path d="M4 7h10M18 7h2M4 17h2m4 0h10M14 4v6M10 14v6"/>'),
   board: icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h18"/>'),
+  play: icon('<path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none"/>'),
+  left: icon('<path d="m15 6-6 6 6 6"/>'),
+  right: icon('<path d="m9 6 6 6-6 6"/>'),
+  plus: icon('<path d="M12 5v14M5 12h14"/>'),
+  stop: icon('<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none"/>'),
   inspector: icon('<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>')
 } as const;
 
@@ -68,6 +86,17 @@ export class SportsBoardEditor extends EventTarget {
   private clipboard?: { element: BoardElement; document: BoardDocument };
   private pasteCount = 0;
   private toastTimer?: ReturnType<typeof setTimeout>;
+  private sequence?: SequencePanel;
+  private player?: StepPlayer;
+  /** The steps of a sequence; null when the editor holds a single board. */
+  private steps: SequenceStep[] | null = null;
+  private activeStep = 0;
+  private stepHistory = new Map<string, HistoryState>();
+  private thumbnails = new Map<string, { key: string; url: string }>();
+  private thumbnailTimer?: ReturnType<typeof setTimeout>;
+  private thumbnailRun = 0;
+  private quiet = false;
+  private ending?: { key: string; document: BoardDocument };
 
   constructor(target: string | HTMLElement, options: SportsBoardEditorOptions) {
     super();
@@ -78,8 +107,9 @@ export class SportsBoardEditor extends EventTarget {
     this.options = options;
     this.messages = resolveEditorMessages(options.locale, options.messages);
     if (options.saveLabel) this.messages.save = options.saveLabel;
-    const initialDocument = parseDocument(options.data);
     this.sport = options.sport;
+    const initial = parseInput(options.data);
+    const initialDocument = isSequenceDocument(initial) ? this.adoptSequence(initial, options.step) : initial;
     if (initialDocument && !this.supportsSurface(initialDocument.surface.type)) {
       throw new Error(`Sport '${this.sport.id}' does not support surface '${initialDocument.surface.type}'`);
     }
@@ -87,14 +117,59 @@ export class SportsBoardEditor extends EventTarget {
   }
 
   getBoard(): SportsBoard { return this.board; }
+  /** The board shown: for a sequence, its active step. */
   getDocument(): BoardDocument { this.flushNotes(); return this.board.getDocument(); }
-  toJSON(pretty = false): string { this.flushNotes(); return this.board.toJSON(pretty); }
+  /** The sequence as JSON when the editor holds one, else the board. */
+  toJSON(pretty = false): string {
+    this.flushNotes();
+    return this.steps ? JSON.stringify(this.getSequence(), null, pretty ? 2 : undefined) : this.board.toJSON(pretty);
+  }
   toCanvas(options?: BoardImageOptions): HTMLCanvasElement { this.flushNotes(); return this.canvas.toCanvas(options); }
   toDataURL(options?: BoardImageOptions): string { this.flushNotes(); return this.canvas.toDataURL(options); }
   toBlob(options?: BoardImageOptions): Promise<Blob> { this.flushNotes(); return this.canvas.toBlob(options); }
 
-  load(data: BoardDocument | string): void {
-    const document = parseDocument(data)!;
+  /** True when the editor holds a sequence of steps. */
+  isSequence(): boolean { return this.steps !== null; }
+
+  /** Every step, the active one as currently edited. A single board comes back as a one-step sequence. */
+  getSequence(): SequenceDocument {
+    this.flushNotes();
+    if (!this.steps) return { schema: 'sportsboard-sequence', version: 1, steps: [{ id: sequenceStepId(), document: this.board.getDocument() }] };
+    this.steps[this.activeStep].document = this.board.getDocument();
+    return clone({ schema: 'sportsboard-sequence', version: 1, steps: this.steps });
+  }
+
+  /** Edits a sequence, starting on one of its steps. */
+  loadSequence(data: SequenceDocument | string, step = 0): void {
+    const sequence = parseInput(data);
+    if (!isSequenceDocument(sequence)) throw new Error('loadSequence expects a sportsboard-sequence document');
+    this.flushNotes();
+    this.render(this.adoptSequence(sequence, step));
+  }
+
+  /** The step being edited (0-based). */
+  getActiveStep(): number { return this.steps ? this.activeStep : 0; }
+  getStepCount(): number { return this.steps?.length ?? 1; }
+
+  /** Shows another step of the sequence. */
+  setActiveStep(index: number): void {
+    if (!this.steps || index === this.activeStep) return;
+    this.showStep(index);
+  }
+
+  /** An image of one step, for thumbnails and previews (webp, 640 px wide by default). */
+  renderStepImage(index = this.getActiveStep(), options: Omit<SportsBoardThumbnailOptions, 'data' | 'sport'> = {}): Promise<Blob> {
+    this.flushNotes();
+    const document = this.steps ? (index === this.activeStep ? this.board.getDocument() : this.steps[index]?.document) : this.board.getDocument();
+    if (!document) return Promise.reject(new Error(`Step ${index + 1} does not exist`));
+    return renderSportsBoardThumbnail({ ...options, data: document, sport: this.sport });
+  }
+
+  load(data: EditorInput): void {
+    const parsed = parseInput(data)!;
+    if (isSequenceDocument(parsed)) return this.loadSequence(parsed);
+    const document = parsed;
+    this.steps = null;
     if (!this.supportsSurface(document.surface.type)) throw new Error(`Sport '${this.sport.id}' does not support surface '${document.surface.type}'`);
     validateBoardDocument(document, this.sport.createRegistry());
     this.flushNotes();
@@ -102,6 +177,9 @@ export class SportsBoardEditor extends EventTarget {
   }
 
   destroy(): void {
+    this.stopPreview();
+    if (this.thumbnailTimer) clearTimeout(this.thumbnailTimer);
+    this.thumbnailRun += 1;
     this.flushNotes();
     if (this.toastTimer) clearTimeout(this.toastTimer);
     this.canvasElement?.destroy();
@@ -112,6 +190,7 @@ export class SportsBoardEditor extends EventTarget {
   private supportsSurface(surface: string): boolean { return this.sport.surfaces.some(item => item.id === surface); }
 
   private render(data?: BoardDocument): void {
+    this.stopPreview();
     this.flushNotes();
     this.canvasElement?.destroy();
     this.canvasElement = undefined;
@@ -139,6 +218,7 @@ export class SportsBoardEditor extends EventTarget {
           <button type="button" class="sb-editor__icon-button" data-action="clear">${ICONS.clear}</button>
         </div>
         <div class="sb-editor__toolbar-spacer"></div>
+        <button type="button" class="sb-editor__preview-button" data-action="preview">${ICONS.play}<span></span></button>
         <button type="button" class="sb-editor__notes-button" data-action="notes">${ICONS.notes}<span></span><i aria-hidden="true"></i></button>
         <button type="button" class="sb-editor__icon-button sb-editor__help-button" data-action="help">${ICONS.help}</button>
         <button type="button" class="sb-editor__save" data-action="save">${ICONS.save}<span></span></button>
@@ -148,6 +228,21 @@ export class SportsBoardEditor extends EventTarget {
         <section class="sb-editor__workspace">
           <div class="sb-editor__board-frame">
             <div class="sb-editor__board" tabindex="0"></div>
+            <button type="button" class="sb-editor__preview-stop" data-action="stop-preview" hidden><span></span></button>
+          </div>
+          <div class="sb-editor__steps" hidden>
+            <div class="sb-editor__step-bar">
+              <strong class="sb-editor__step-position"></strong>
+              <input type="text" class="sb-editor__step-caption" data-step-field="caption" maxlength="120">
+              <span class="sb-editor__step-tools">
+                <button type="button" class="sb-editor__icon-button" data-step-action="earlier">${ICONS.left}</button>
+                <button type="button" class="sb-editor__icon-button" data-step-action="later">${ICONS.right}</button>
+                <button type="button" class="sb-editor__icon-button" data-step-action="delete">${ICONS.delete}</button>
+                <button type="button" class="sb-editor__icon-button" data-step-action="insert">${ICONS.plus}</button>
+              </span>
+              <button type="button" class="sb-editor__play-step" data-step-action="play-step">${ICONS.play}${ICONS.stop}<span></span></button>
+            </div>
+            <ol class="sb-editor__step-list"></ol>
           </div>
         </section>
         <aside class="sb-editor__inspector">
@@ -156,6 +251,7 @@ export class SportsBoardEditor extends EventTarget {
               <label class="sb-editor__field" data-field="number"><span></span><input type="number" min="0" max="99" step="1"></label>
               <label class="sb-editor__field" data-field="text"><span></span><textarea maxlength="500" rows="5"></textarea></label>
               <label class="sb-editor__field" data-field="movement-label"><span></span><input type="text" maxlength="60"></label>
+              <label class="sb-editor__field" data-field="beat"><span></span><select></select></label>
               <label class="sb-editor__field" data-field="movement-type"><span></span><select>
                 <option value="run"></option><option value="dribble"></option><option value="pass"></option>
               </select></label>
@@ -167,6 +263,7 @@ export class SportsBoardEditor extends EventTarget {
             <button type="button" class="sb-editor__secondary-button" data-action="add-waypoint"></button>
             <p class="sb-editor__hint"></p>
           </section>
+          <section class="sb-editor__section sb-editor__sequence" data-section="sequence"></section>
         </aside>
       </div>
       <nav class="sb-editor__mobile-nav">
@@ -203,6 +300,7 @@ export class SportsBoardEditor extends EventTarget {
               <div><dt><kbd>Esc</kbd></dt><dd data-help="deselect"></dd></div>
               <div><dt><kbd>?</kbd></dt><dd data-help="shortcut-help"></dd></div>
             </dl></section>
+            <section class="sb-editor__help-animate"><h3 data-help="animate-title"></h3><ul><li data-help="animate-beats"></li><li data-help="animate-order"></li><li data-help="animate-ball"></li><li data-help="animate-steps"></li><li data-help="animate-play"></li></ul></section>
           </div>
         </div>
       </dialog>`;
@@ -213,9 +311,25 @@ export class SportsBoardEditor extends EventTarget {
     this.renderSurfaceButtons(data?.surface.type ?? this.options.surface ?? this.sport.surfaces[0].id);
     this.renderToolbox();
     this.mountBoard(data);
+    // Beats written for arrows that had none are not an edit of the coach's.
+    this.quiet = true;
+    try { this.adoptBeats(); } finally { this.quiet = false; }
+    this.sequence = new SequencePanel(this.query<HTMLElement>('[data-section="sequence"]'), {
+      messages: this.messages,
+      document: () => this.board.getDocument(),
+      ratio: () => this.surfaceRatio(),
+      selectedId: () => this.selectedId,
+      select: id => this.board.select(id),
+      setBeats: (beats, message) => this.setBeats(beats, message),
+      autoOrder: () => this.autoOrder(),
+      play: beat => this.preview(beat)
+    });
+    this.sequence.render();
     this.populateNotes();
     this.bindEditorControls();
     this.updateSelection();
+    this.renderSteps();
+    this.updateGhost();
   }
 
   private mountBoard(data: BoardDocument | undefined): void {
@@ -242,9 +356,17 @@ export class SportsBoardEditor extends EventTarget {
     this.board.addEventListener('change', event => {
       const detail = (event as CustomEvent<BoardChangeDetail>).detail;
       if (shouldRefreshColorPalette(detail)) this.renderColorPicker();
-      this.dispatchEvent(new CustomEvent('change', { detail: { document: this.board.getDocument() } }));
+      if (this.player) this.stopPreview();
+      if (detail.kind === 'content') this.sequence?.render();
+      if (this.steps) {
+        this.steps[this.activeStep].document = this.board.getDocument();
+        this.updateGhost();
+        this.scheduleThumbnails();
+      }
+      if (!this.quiet) this.emitChange();
     });
     this.board.addEventListener('selectionchange', event => this.handleSelection((event as CustomEvent<{ selectedIds: string[] }>).detail.selectedIds[0] ?? null));
+    this.board.addEventListener('beatbadgeactivate', event => this.cycleBeat((event as CustomEvent<BoardElementActivateDetail>).detail.elementId));
     this.board.addEventListener('elementactivate', event => this.openInspector((event as CustomEvent<BoardElementActivateDetail>).detail.elementId));
   }
 
@@ -259,6 +381,8 @@ export class SportsBoardEditor extends EventTarget {
       button.addEventListener('click', () => {
         try {
           this.board.setSurface(surface.id);
+          // Every step of a sequence is drawn on the same court.
+          this.steps?.forEach((step, index) => { if (index !== this.activeStep) step.document.surface = { type: surface.id }; });
           this.applySurfaceRatio(surface.id);
           this.renderSurfaceButtons(surface.id);
           this.setStatus(this.message('surfaceActivated', { label: surface.label }), 'success');
@@ -353,6 +477,15 @@ export class SportsBoardEditor extends EventTarget {
     this.query<HTMLButtonElement>('[data-action="help"]').addEventListener('click', () => this.openHelp());
     this.query<HTMLButtonElement>('[data-action="close-help"]').addEventListener('click', () => this.closeHelp());
     this.query<HTMLButtonElement>('[data-action="add-waypoint"]').addEventListener('click', () => this.addWaypoint());
+    this.query<HTMLButtonElement>('[data-action="preview"]').addEventListener('click', () => this.player ? this.stopPreview() : this.playsAll() ? this.playAll() : this.preview());
+    this.query<HTMLButtonElement>('[data-action="stop-preview"]').addEventListener('click', () => this.stopPreview());
+    this.query<HTMLSelectElement>('[data-field="beat"] select').addEventListener('change', event => {
+      event.stopPropagation();
+      if (!this.selectedId) return;
+      const beats = resolveBeats(this.board.getDocument(), { ratio: this.surfaceRatio() });
+      beats.set(this.selectedId, Number((event.currentTarget as HTMLSelectElement).value));
+      this.setBeats(compactBeats(beats), this.messages.beatUpdated);
+    });
     this.query<HTMLDialogElement>('.sb-editor__help').addEventListener('click', event => {
       if (event.target === event.currentTarget) this.closeHelp();
     });
@@ -374,6 +507,12 @@ export class SportsBoardEditor extends EventTarget {
       event.stopPropagation();
       this.updateMovementType(event);
     });
+    const steps = this.query<HTMLElement>('.sb-editor__steps');
+    steps.addEventListener('click', event => this.handleStepClick(event));
+    const caption = this.query<HTMLInputElement>('[data-step-field="caption"]');
+    caption.addEventListener('input', () => this.updateStepCaption(caption.value));
+    caption.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); this.focusBoard(); } });
+    caption.addEventListener('change', event => event.stopPropagation());
     const notes = this.query<HTMLTextAreaElement>('.sb-editor__notes');
     notes.addEventListener('input', () => this.flushNotes());
     notes.addEventListener('blur', () => { this.notesHistoryOpen = false; });
@@ -434,6 +573,7 @@ export class SportsBoardEditor extends EventTarget {
     }
 
     const added = this.board.add(tool.create(from, to));
+    this.adoptBeats(added.id);
     this.board.select(added.id);
     this.setStatus(this.message(source ? 'connectorAddedFromSelection' : 'connectorAddedAtCenter', { label: tool.label }), 'success');
   }
@@ -476,6 +616,8 @@ export class SportsBoardEditor extends EventTarget {
       this.query<HTMLElement>('[data-field="text"]').hidden = true;
       this.query<HTMLElement>('[data-field="movement-label"]').hidden = true;
       this.query<HTMLElement>('[data-field="movement-type"]').hidden = true;
+      this.query<HTMLElement>('[data-field="beat"]').hidden = true;
+      this.sequence?.render();
       this.renderColorPicker();
       return;
     }
@@ -498,6 +640,8 @@ export class SportsBoardEditor extends EventTarget {
     const movementLabelField = this.query<HTMLElement>('[data-field="movement-label"]');
     movementLabelField.hidden = element.type !== CoreElements.connector;
     movementLabelField.querySelector<HTMLInputElement>('input')!.value = element.type === CoreElements.connector ? String(element.data?.label ?? '') : '';
+    this.updateBeatField(element);
+    this.sequence?.render();
     const movementTypeField = this.query<HTMLElement>('[data-field="movement-type"]');
     movementTypeField.hidden = !['run', 'dribble', 'pass'].includes(movement);
     if (!movementTypeField.hidden) movementTypeField.querySelector<HTMLSelectElement>('select')!.value = movement;
@@ -636,6 +780,14 @@ export class SportsBoardEditor extends EventTarget {
       this.openHelp();
       return;
     }
+    if (this.player) {
+      if (event.key === 'Escape' || event.key === ' ') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.stopPreview();
+      }
+      return;
+    }
     if (event.key === 'Escape') {
       const dialog = this.query<HTMLDialogElement>('.sb-editor__help');
       if (!this.query<HTMLElement>('.sb-editor__notes-overlay').hidden) this.closeNotes();
@@ -744,7 +896,10 @@ export class SportsBoardEditor extends EventTarget {
   private syncMeta(recordHistory: boolean): boolean {
     const current = this.board.getDocument();
     const { title: _discardedTitle, ...existingMeta } = current.meta ?? {};
-    const meta = { ...existingMeta, notes: this.query<HTMLTextAreaElement>('.sb-editor__notes').value };
+    const notes = this.query<HTMLTextAreaElement>('.sb-editor__notes').value;
+    // No notes typed and none stored: reading the document must not change it.
+    if (!notes && !current.meta?.notes) return false;
+    const meta = { ...existingMeta, notes };
     if (JSON.stringify(current.meta ?? {}) === JSON.stringify(meta)) return false;
     this.board.setMeta(meta, { recordHistory });
     return true;
@@ -775,7 +930,7 @@ export class SportsBoardEditor extends EventTarget {
   private save(): void {
     this.flushNotes();
     const document = this.board.getDocument();
-    const detail: EditorSaveDetail = { document, json: this.board.toJSON(true) };
+    const detail: EditorSaveDetail = { document, sequence: this.steps ? this.getSequence() : undefined, json: this.toJSON(true) };
     this.options.onSave?.(document);
     this.dispatchEvent(new CustomEvent<EditorSaveDetail>('save', { detail }));
     this.setStatus(this.messages.boardReadyToSave, 'success');
@@ -848,6 +1003,18 @@ export class SportsBoardEditor extends EventTarget {
     this.query<HTMLElement>('[data-field="movement-label"] span').textContent = this.messages.movementLabel;
     this.query<HTMLInputElement>('[data-field="movement-label"] input').placeholder = this.messages.movementLabelPlaceholder;
     this.query<HTMLElement>('[data-field="movement-type"] span').textContent = this.messages.movementType;
+    this.query<HTMLElement>('[data-field="beat"] span').textContent = this.messages.beat;
+    this.labelPreviewButton();
+    this.query<HTMLElement>('[data-action="stop-preview"] span').textContent = this.messages.previewStop;
+    this.query<HTMLElement>('.sb-editor__steps').ariaLabel = this.messages.steps;
+    const caption = this.query<HTMLInputElement>('[data-step-field="caption"]');
+    caption.placeholder = this.messages.stepCaptionPlaceholder;
+    caption.ariaLabel = this.messages.stepCaption;
+    this.query<HTMLElement>('[data-step-action="play-step"] span').textContent = this.messages.playStep;
+    for (const [action, label] of [['earlier', this.messages.moveStepEarlier], ['later', this.messages.moveStepLater], ['delete', this.messages.deleteStep], ['insert', this.messages.insertStep], ['play-step', this.messages.previewStep]] as const) {
+      const button = this.query<HTMLButtonElement>(`[data-step-action="${action}"]`);
+      button.title = button.ariaLabel = label;
+    }
     for (const [value, label] of [
       ['run', this.messages.movementRun],
       ['dribble', this.messages.movementDribble],
@@ -892,6 +1059,12 @@ export class SportsBoardEditor extends EventTarget {
       ['move', this.messages.helpBasicsMove],
       ['zoom', this.messages.helpBasicsZoom],
       ['shortcuts-title', this.messages.helpShortcutsTitle],
+      ['animate-title', this.messages.helpAnimateTitle],
+      ['animate-beats', this.messages.helpAnimateBeats],
+      ['animate-order', this.messages.helpAnimateOrder],
+      ['animate-ball', this.messages.helpAnimateBall],
+      ['animate-steps', this.messages.helpAnimateSteps],
+      ['animate-play', this.messages.helpAnimatePlay],
       ['copy', this.messages.shortcutCopy],
       ['paste', this.messages.shortcutPaste],
       ['cut', this.messages.shortcutCut],
@@ -910,6 +1083,360 @@ export class SportsBoardEditor extends EventTarget {
     ] as const) {
       const button = this.query<HTMLButtonElement>(`[data-action="${action}"]`);
       button.title = button.ariaLabel = message;
+    }
+  }
+
+  private surfaceRatio(): number {
+    try { return this.board.registry.getSurface(this.board.getDocument().surface.type).ratio; }
+    catch { return 1; }
+  }
+
+  /**
+   * Writes a beat on every movement that has none: the new arrow gets the beat
+   * that fits the sequence, older diagrams get the proposed order once. Arrows
+   * that already have a beat keep it.
+   */
+  private adoptBeats(onlyId?: string): void {
+    const document = this.board.getDocument();
+    const actions = actionsOf(document);
+    const missing = actions.filter(action => action.beat === undefined && (!onlyId || action.id === onlyId));
+    if (!missing.length) return;
+    const fixed = new Map(actions.filter(action => action.beat !== undefined).map(action => [action.id, action.beat!]));
+    const proposed = inferBeats(document, { ratio: this.surfaceRatio(), fixed });
+    const beats = compactBeats(new Map(actions.filter(action => action.beat !== undefined || missing.includes(action)).map(action => [action.id, proposed.get(action.id) ?? 1])));
+    this.writeBeats(beats, false);
+  }
+
+  /** Stores beats; returns true when something changed. */
+  private writeBeats(beats: ReadonlyMap<string, number>, recordHistory: boolean): boolean {
+    const document = this.board.getDocument();
+    let first = recordHistory;
+    let changed = false;
+    for (const element of document.elements) {
+      const beat = beats.get(element.id);
+      if (beat === undefined || element.data?.beat === beat) continue;
+      this.board.update(element.id, { data: { ...(element.data ?? {}), beat } }, { recordHistory: first });
+      first = false;
+      changed = true;
+    }
+    return changed;
+  }
+
+  private setBeats(beats: Map<string, number>, message: string): void {
+    try {
+      if (this.writeBeats(beats, true)) this.setStatus(message, 'success');
+      this.updateSelection();
+    } catch (error) { this.setStatus((error as Error).message, 'error'); }
+  }
+
+  private autoOrder(): void {
+    this.setBeats(inferBeats(this.board.getDocument(), { ratio: this.surfaceRatio() }), this.messages.autoOrdered);
+  }
+
+  /** The badge on an arrow moves it to the next beat, back to 1 after a new last beat. */
+  private cycleBeat(elementId: string): void {
+    const beats = resolveBeats(this.board.getDocument(), { ratio: this.surfaceRatio() });
+    const current = beats.get(elementId);
+    if (current === undefined) return;
+    const count = Math.max(...beats.values());
+    const alone = [...beats.values()].filter(beat => beat === current).length === 1;
+    const next = current >= count ? (alone ? 1 : count + 1) : current + 1;
+    beats.set(elementId, next > count + 1 ? 1 : next);
+    this.setBeats(compactBeats(beats), this.messages.beatUpdated);
+  }
+
+  private updateBeatField(element: BoardElement): void {
+    const field = this.query<HTMLElement>('[data-field="beat"]');
+    const beats = resolveBeats(this.board.getDocument(), { ratio: this.surfaceRatio() });
+    const beat = beats.get(element.id);
+    field.hidden = beat === undefined;
+    if (beat === undefined) return;
+    const count = Math.max(...beats.values());
+    const select = field.querySelector('select')!;
+    select.innerHTML = Array.from({ length: count + 1 }, (_, index) => {
+      const value = index + 1;
+      const label = value > count ? `${this.messages.beatOption.replace('{beat}', String(value))} (${this.messages.newBeat.toLowerCase()})` : this.messages.beatOption.replace('{beat}', String(value));
+      return `<option value="${value}">${label}</option>`;
+    }).join('');
+    select.value = String(beat);
+  }
+
+  /** Plays the step (or one beat) on the board itself. Any click or edit stops it. */
+  private preview(beat?: number): void {
+    this.stopPreview();
+    this.flushNotes();
+    const document = this.board.getDocument();
+    const fromPrevious = Boolean(this.steps && this.activeStep > 0 && beat === undefined);
+    if (!actionsOf(document).length && !fromPrevious) return;
+    const documents = this.steps ? this.getSequence().steps.map(step => step.document) : [document];
+    const player = this.startPlayer(documents, 500);
+    void player.playStep(this.getActiveStep(), beat, { fromPrevious }).then(() => { if (this.player === player) this.stopPreview(); });
+  }
+
+  /** Plays every step from the first one, as the animation will be shown. */
+  private playAll(): void {
+    if (!this.steps) return;
+    this.stopPreview();
+    const player = this.startPlayer(this.getSequence().steps.map(step => step.document), 650);
+    player.addEventListener('statechange', event => this.markPlayingStep((event as CustomEvent<StepPlayerState>).detail.step));
+    void player.play().then(() => { if (this.player === player) this.stopPreview(); });
+  }
+
+  private startPlayer(documents: BoardDocument[], hold: number): StepPlayer {
+    this.board.clearSelection();
+    const player = new StepPlayer(this.board, documents, { hold });
+    this.player = player;
+    this.root.dataset.previewing = 'true';
+    this.query<HTMLButtonElement>('[data-action="stop-preview"]').hidden = false;
+    this.query<HTMLButtonElement>('[data-action="preview"]').setAttribute('aria-pressed', 'true');
+    return player;
+  }
+
+  private markPlayingStep(step: number | null): void {
+    this.root.querySelectorAll<HTMLElement>('.sb-editor__step[data-step]').forEach(button => {
+      const playing = Number(button.dataset.step) === step;
+      button.classList.toggle('is-playing', playing);
+      if (playing) button.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    });
+  }
+
+  private stopPreview(): void {
+    const player = this.player;
+    if (!player) return;
+    this.player = undefined;
+    player.destroy();
+    this.markPlayingStep(null);
+    delete this.root.dataset.previewing;
+    this.root.querySelector<HTMLButtonElement>('[data-action="stop-preview"]')?.setAttribute('hidden', '');
+    this.root.querySelector<HTMLButtonElement>('[data-action="preview"]')?.setAttribute('aria-pressed', 'false');
+  }
+
+  private emitChange(): void {
+    const detail: EditorChangeDetail = { document: this.board.getDocument() };
+    if (this.steps) {
+      detail.sequence = this.getSequence();
+      detail.step = this.activeStep;
+    }
+    this.dispatchEvent(new CustomEvent<EditorChangeDetail>('change', { detail }));
+  }
+
+  /** Validates a sequence, keeps its steps and returns the document of the step to show. */
+  private adoptSequence(sequence: SequenceDocument, step = 0): BoardDocument {
+    const registry = this.sport.createRegistry();
+    if (!sequence.steps?.length) {
+      sequence = { ...sequence, steps: [{ id: sequenceStepId(), document: { schema: 'sportsboard', version: 1, surface: { type: this.options.surface ?? this.sport.surfaces[0].id }, elements: [] } }] };
+    }
+    validateSequenceDocument(sequence, registry);
+    for (const item of sequence.steps) {
+      if (!this.supportsSurface(item.document.surface.type)) throw new Error(`Sport '${this.sport.id}' does not support surface '${item.document.surface.type}'`);
+    }
+    this.steps = clone(sequence.steps);
+    this.activeStep = Math.max(0, Math.min(Number.isFinite(step) ? Math.trunc(step) : 0, this.steps.length - 1));
+    this.stepHistory.clear();
+    this.ending = undefined;
+    for (const id of this.thumbnails.keys()) if (!this.steps.some(item => item.id === id)) this.thumbnails.delete(id);
+    return clone(this.steps[this.activeStep].document);
+  }
+
+  /** Keeps the active step's board and undo history before another step is shown. */
+  private storeActiveStep(): void {
+    if (!this.steps) return;
+    this.flushNotes();
+    const step = this.steps[this.activeStep];
+    step.document = this.board.getDocument();
+    this.stepHistory.set(step.id, this.board.getHistory());
+  }
+
+  private showStep(index: number, store = true): void {
+    if (!this.steps) return;
+    this.stopPreview();
+    if (store) this.storeActiveStep();
+    this.activeStep = Math.max(0, Math.min(index, this.steps.length - 1));
+    const step = this.steps[this.activeStep];
+    this.quiet = true;
+    try {
+      this.board.load(step.document);
+      const history = this.stepHistory.get(step.id);
+      if (history) this.board.setHistory(history);
+      this.adoptBeats();
+    } finally { this.quiet = false; }
+    this.selectedId = null;
+    this.notesHistoryOpen = false;
+    this.propertyHistoryOpen = false;
+    const surface = this.board.getDocument().surface.type;
+    this.applySurfaceRatio(surface);
+    this.renderSurfaceButtons(surface);
+    this.populateNotes();
+    this.updateSelection();
+    this.sequence?.render();
+    this.updateGhost();
+    this.renderSteps();
+    this.dispatchEvent(new CustomEvent<EditorStepChangeDetail>('stepchange', { detail: { step: this.activeStep, count: this.steps.length } }));
+  }
+
+  /** Where the players stand once a step's movements are played: the start of the next one. */
+  private endingOf(document: BoardDocument): BoardDocument {
+    const key = JSON.stringify(document);
+    if (this.ending?.key === key) return this.ending.document;
+    let ending: BoardDocument;
+    try {
+      const ratio = this.board.registry.getSurface(document.surface.type).ratio;
+      ending = withoutMovements(buildTimeline(document, { ratio }).endState());
+      validateBoardDocument(ending, this.board.registry);
+    } catch { ending = withoutMovements(document); }
+    this.ending = { key, document: ending };
+    return ending;
+  }
+
+  /** Shows faintly where the previous step left each player who now starts elsewhere. */
+  private updateGhost(): void {
+    if (!this.board) return;
+    if (!this.steps || this.activeStep === 0) { this.board.setGhost(null); return; }
+    const ending = this.endingOf(this.steps[this.activeStep - 1].document);
+    const current = this.board.getDocument();
+    const matches = matchElements(ending, current);
+    const ghost = ending.elements.filter(element => {
+      if (typeof element.x !== 'number' || typeof element.y !== 'number' || element.attachment) return false;
+      const match = matches.get(element.id);
+      return !match || Math.hypot((match.x ?? 0) - element.x, (match.y ?? 0) - element.y) > .01;
+    });
+    this.board.setGhost(ghost.length ? ghost : null);
+  }
+
+  private handleStepClick(event: Event): void {
+    const target = event.target as Element;
+    const card = target.closest<HTMLElement>('[data-step]');
+    if (card) return this.setActiveStep(Number(card.dataset.step));
+    const action = target.closest<HTMLElement>('[data-step-action]')?.dataset.stepAction;
+    switch (action) {
+      case 'add': return this.addStep(this.steps ? this.steps.length - 1 : 0);
+      case 'insert': return this.addStep();
+      case 'delete': return this.deleteStep();
+      case 'earlier': return this.moveStep(-1);
+      case 'later': return this.moveStep(1);
+      case 'play-step': return this.player ? this.stopPreview() : this.preview();
+    }
+  }
+
+  /** A new step right after the given one (the active one by default), starting where that one ends. */
+  addStep(after: number = this.activeStep): void {
+    if (!this.steps) return;
+    if (this.steps.length >= MAX_SEQUENCE_STEPS) return this.setStatus(this.messages.stepLimit, 'error');
+    this.storeActiveStep();
+    const index = Math.max(0, Math.min(this.steps.length - 1, Math.trunc(after)));
+    const document = this.endingOf(this.steps[index].document);
+    this.steps.splice(index + 1, 0, { id: sequenceStepId(), document: clone(document) });
+    this.showStep(index + 1, false);
+    this.emitChange();
+    this.setStatus(this.messages.stepAdded, 'success');
+  }
+
+  private deleteStep(): void {
+    if (!this.steps || this.steps.length < 2) return;
+    const step = this.steps[this.activeStep];
+    const drawn = this.board.getDocument().elements.length > 0;
+    if (drawn && typeof window.confirm === 'function' && !window.confirm(this.messages.deleteStepConfirm)) return;
+    this.steps.splice(this.activeStep, 1);
+    this.stepHistory.delete(step.id);
+    this.thumbnails.delete(step.id);
+    this.showStep(Math.min(this.activeStep, this.steps.length - 1), false);
+    this.emitChange();
+    this.setStatus(this.messages.stepDeleted, 'success');
+  }
+
+  private moveStep(offset: number): void {
+    if (!this.steps) return;
+    const target = this.activeStep + offset;
+    if (target < 0 || target >= this.steps.length) return;
+    this.storeActiveStep();
+    [this.steps[this.activeStep], this.steps[target]] = [this.steps[target], this.steps[this.activeStep]];
+    this.activeStep = target;
+    this.updateGhost();
+    this.renderSteps();
+    this.emitChange();
+    this.setStatus(this.messages.stepMoved, 'success');
+  }
+
+  private updateStepCaption(value: string): void {
+    if (!this.steps) return;
+    const step = this.steps[this.activeStep];
+    const caption = value.replace(/\s+/g, ' ').trimStart();
+    if (caption.trim()) step.caption = caption; else delete step.caption;
+    const label = this.root.querySelector<HTMLElement>(`.sb-editor__step[data-step="${this.activeStep}"] .sb-editor__step-name`);
+    if (label) label.textContent = this.stepName(this.activeStep);
+    this.emitChange();
+  }
+
+  private stepName(index: number): string {
+    return this.steps?.[index]?.caption?.trim() || this.message('stepLabel', { number: index + 1 });
+  }
+
+  /** The step strip under the board: one thumbnail per step, then « New step ». */
+  /** With several steps, the main button plays them all; the step bar plays the one shown. */
+  private playsAll(): boolean {
+    return Boolean(this.steps && this.steps.length > 1);
+  }
+
+  private labelPreviewButton(): void {
+    const button = this.root.querySelector<HTMLButtonElement>('[data-action="preview"]');
+    if (!button) return;
+    const all = this.playsAll();
+    button.querySelector('span')!.textContent = all ? this.messages.playAll : this.messages.preview;
+    button.title = button.ariaLabel = all ? this.messages.playAllHint : this.messages.previewStep;
+  }
+
+  private renderSteps(): void {
+    this.labelPreviewButton();
+    const stepsHelp = this.root.querySelector<HTMLElement>('[data-help="animate-steps"]');
+    if (stepsHelp) stepsHelp.hidden = !this.steps;
+    const container = this.root.querySelector<HTMLElement>('.sb-editor__steps');
+    if (!container) return;
+    container.hidden = !this.steps;
+    this.root.toggleAttribute('data-sequence', Boolean(this.steps));
+    if (!this.steps) return;
+    const steps = this.steps;
+    const escapeHtml = (value: string): string => value.replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`);
+    const list = this.query<HTMLOListElement>('.sb-editor__step-list');
+    list.innerHTML = steps.map((step, index) => {
+      const active = index === this.activeStep;
+      const thumbnail = this.thumbnails.get(step.id)?.url;
+      return `<li><button type="button" class="sb-editor__step${active ? ' is-active' : ''}" data-step="${index}" data-step-id="${escapeHtml(step.id)}" ${active ? 'aria-current="step"' : ''} title="${escapeHtml(this.stepName(index))}">
+        <span class="sb-editor__step-image">${thumbnail ? `<img src="${thumbnail}" alt="">` : ''}</span>
+        <span class="sb-editor__step-number">${index + 1}</span>
+        <span class="sb-editor__step-name">${escapeHtml(this.stepName(index))}</span>
+      </button></li>`;
+    }).join('') + `<li><button type="button" class="sb-editor__step-add" data-step-action="add" title="${escapeHtml(this.messages.addStepHint)}" ${steps.length >= MAX_SEQUENCE_STEPS ? 'disabled' : ''}>${ICONS.plus}<span>${escapeHtml(this.messages.addStep)}</span></button></li>`;
+    list.querySelector('.is-active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    this.query<HTMLElement>('.sb-editor__step-position').textContent = this.message('stepPosition', { number: this.activeStep + 1, count: steps.length });
+    const caption = this.query<HTMLInputElement>('[data-step-field="caption"]');
+    if (document.activeElement !== caption) caption.value = steps[this.activeStep].caption ?? '';
+    for (const [action, disabled] of [['earlier', this.activeStep === 0], ['later', this.activeStep === steps.length - 1], ['delete', steps.length < 2], ['play-step', false]] as const) {
+      this.query<HTMLButtonElement>(`[data-step-action="${action}"]`).disabled = disabled;
+    }
+    this.scheduleThumbnails(0);
+  }
+
+  private scheduleThumbnails(delay = 450): void {
+    if (this.thumbnailTimer) clearTimeout(this.thumbnailTimer);
+    this.thumbnailTimer = setTimeout(() => { void this.refreshThumbnails(); }, delay);
+  }
+
+  /** Draws the thumbnails that are missing or out of date, one at a time. */
+  private async refreshThumbnails(): Promise<void> {
+    if (!this.steps) return;
+    const run = ++this.thumbnailRun;
+    const active = this.steps[this.activeStep];
+    if (active) active.document = this.board.getDocument();
+    for (const step of [...this.steps]) {
+      const key = JSON.stringify(step.document);
+      if (this.thumbnails.get(step.id)?.key === key) continue;
+      let url: string;
+      try { url = await renderSportsBoardThumbnailDataURL({ data: step.document, sport: this.sport, width: 220, type: 'image/png' }); }
+      catch { continue; }
+      if (run !== this.thumbnailRun) return;
+      this.thumbnails.set(step.id, { key, url });
+      const holder = this.root.querySelector<HTMLElement>(`.sb-editor__step[data-step-id="${CSS.escape(step.id)}"] .sb-editor__step-image`);
+      if (holder) holder.innerHTML = `<img src="${url}" alt="">`;
     }
   }
 

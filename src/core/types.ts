@@ -99,6 +99,8 @@ export interface RenderContext {
   width: number;
   height: number;
   resolveEndpoint(endpoint: Endpoint, toward?: Point, margin?: number): Point;
+  /** Draws each movement's sequence number when a step has more than one. */
+  beatBadges?: boolean;
 }
 export interface ElementDefinition {
   defaults?: Partial<ElementInput>;

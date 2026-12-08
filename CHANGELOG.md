@@ -4,6 +4,24 @@ All notable changes to SportsBoard are documented in this file. The project foll
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-08
+
+### Added
+
+- Movement animation: the arrows of a diagram are its animation. Runs, dribbles, passes, shots and screens follow their drawn route, the ball follows its carrier (passes fly to the receiver, shots arc to the basket), and arrows shrink as they are played.
+- Beats: every movement has a beat (`data.beat`). Movements in the same beat play together, the next beat starts when the previous one ends. Beats are proposed automatically when an arrow is drawn (and for older documents on load), then stay under the coach's control.
+- Editor "Sequence" panel listing the step's movements by beat: drag and drop between beats, per-action ↑/↓ buttons (touch friendly), move or play a whole beat, and automatic reordering on demand. Arrow badges cycle the beat on click, and the movement properties gain a "Beat" field.
+- Multi-step sequences (`schema: "sportsboard-sequence"`): the editor accepts and returns every step of an exercise or play, with a step strip under the board (live thumbnails, optional titles, reorder, delete, insert after the current step, add at the end), a ghost of where the previous step left each player, and undo history kept per step. A new step starts from the end positions of the previous one.
+- Playback in the editor: the main button plays every step in a row ("Play all") and the step bar plays the step shown, from where the previous one ends. Any click or edit stops playback.
+- `@jacobdelcroix/sportsboard/animation` entry point: `StepPlayer`, `buildTimeline`, `resolveBeats`, `inferBeats`, `compactBeats` and related helpers.
+- Editor element API: `step` attribute, `getSequence()`, `loadSequence(sequence, step)`, `getActiveStep()`, `setActiveStep(index)`, `addStep(after?)`, `renderStepImage(index, options)`, a `stepchange` event, and `sequence`/`step` in the `change` event detail.
+- Help dialog section explaining beats, steps and playback.
+
+### Fixed
+
+- Reading an editor's document no longer adds an empty `meta.notes` and an undo entry.
+- Loading a document no longer reports a `change` when only missing beats were filled in.
+
 ## [1.1.1] - 2026-09-03
 
 ### Changed

@@ -1,4 +1,4 @@
-import type { BoardDocument, BoardImageOptions } from '../core/index.js';
+import type { BoardDocument, BoardImageOptions, SequenceDocument } from '../core/index.js';
 import type { EditorColorOption, EditorMessages } from '../editor/types.js';
 import type { BasketballMessages } from '../sports/basketball/i18n.js';
 import type { FootballMessages } from '../sports/football/i18n.js';
@@ -21,7 +21,11 @@ export interface SportsBoardViewerElementOptions extends SportsBoardElementOptio
   messages?: Partial<ViewerMessages>;
 }
 
-export interface SportsBoardEditorElementOptions extends SportsBoardElementOptions {
+export interface SportsBoardEditorElementOptions extends Omit<SportsBoardElementOptions, 'data'> {
+  /** One board, or a sequence holding every step of an exercise or a play. */
+  data?: BoardDocument | SequenceDocument | string;
+  /** For a sequence, the step shown first (0-based). The `step` attribute does the same. */
+  step?: number;
   showSave?: boolean;
   saveLabel?: string;
   messages?: Partial<EditorMessages>;
@@ -36,8 +40,19 @@ export interface SportsBoardElementReadyDetail {
 }
 
 export interface SportsBoardElementChangeDetail {
+  /** The board shown (the active step of a sequence). */
   document: BoardDocument;
+  /** For a sequence, every step. */
+  sequence?: SequenceDocument;
+  /** For a sequence, the active step. */
+  step?: number;
+  /** The sequence when there is one, else the board. */
   json: string;
+}
+
+export interface SportsBoardElementStepChangeDetail {
+  step: number;
+  count: number;
 }
 
 export interface SportsBoardElementSaveDetail extends SportsBoardElementChangeDetail {}

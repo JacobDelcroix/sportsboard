@@ -1,4 +1,4 @@
-import type { BoardDocument } from '../core/index.js';
+import type { BoardDocument, SequenceDocument } from '../core/index.js';
 import type { SportsBoardLocale } from '../viewer/types.js';
 import type { BuiltInSport, SportsBoardElementOptions } from './types.js';
 
@@ -15,14 +15,14 @@ export function booleanAttribute(element: HTMLElement, name: string): boolean | 
   return element.getAttribute(name)?.toLowerCase() !== 'false';
 }
 
-export function copyOptions<T extends SportsBoardElementOptions>(value: T): T {
+export function copyOptions<T extends Pick<SportsBoardElementOptions, 'sportMessages'>>(value: T): T {
   return {
     ...value,
     sportMessages: value.sportMessages ? { ...value.sportMessages } : undefined
   };
 }
 
-export function resolveIdentity(element: HTMLElement, options: SportsBoardElementOptions): {
+export function resolveIdentity(element: HTMLElement, options: Pick<SportsBoardElementOptions, 'sport' | 'locale' | 'surface'>): {
   sport: BuiltInSport;
   locale: SportsBoardLocale;
   surface?: string;
@@ -34,16 +34,16 @@ export function resolveIdentity(element: HTMLElement, options: SportsBoardElemen
   return { sport, locale, surface: element.getAttribute('surface') ?? options.surface };
 }
 
-export function resolveElementData(
+export function resolveElementData<T extends BoardDocument | SequenceDocument = BoardDocument>(
   element: HTMLElement,
-  current: BoardDocument | string | undefined,
-  fallback?: BoardDocument | string
-): BoardDocument | string | undefined {
+  current: T | string | undefined,
+  fallback?: T | string
+): T | string | undefined {
   if (current !== undefined) return clone(current);
   const attribute = element.getAttribute('data');
-  if (attribute) return parseJSON<BoardDocument>(attribute, 'data attribute');
+  if (attribute) return parseJSON<T>(attribute, 'data attribute');
   const embedded = element.querySelector<HTMLScriptElement>('script[type="application/json"]');
-  if (embedded?.textContent?.trim()) return parseJSON<BoardDocument>(embedded.textContent, 'embedded document');
+  if (embedded?.textContent?.trim()) return parseJSON<T>(embedded.textContent, 'embedded document');
   return fallback === undefined ? undefined : clone(fallback);
 }
 

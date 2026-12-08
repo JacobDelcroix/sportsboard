@@ -39,6 +39,7 @@ Focused imports and imperative integrations are covered in [Alternative integrat
 | `data` | JSON string | Supplies a document when an attribute is appropriate; removing it remounts the default/fallback document |
 | `options` | JSON object | Supplies serializable options from markup |
 | `name` | string | Submits current JSON as a native form field |
+| `step` | step index | With a sequence, the step opened first (0-based) |
 
 Boolean attributes accept an empty value or `"true"`; use `"false"` to disable them explicitly.
 
@@ -113,6 +114,30 @@ The editor and viewer expose the same document and image API.
 
 Image options accept `width`, `pixelRatio`, `type`, and `quality`. A supplied output width preserves the surface ratio.
 
+### Sequences of steps
+
+An exercise or play made of several diagrams can be edited as one sequence. The editor manages the steps (strip under the board, titles, order, new steps continuing from the previous one, per-step undo) and returns every step.
+
+```ts
+interface SequenceDocument {
+  schema: 'sportsboard-sequence';
+  version: 1;
+  steps: Array<{ id: string; caption?: string; document: BoardDocument }>;
+}
+```
+
+Step IDs are yours to choose (for example database IDs) and are kept; new steps receive generated IDs. A sequence holds at most 60 steps.
+
+| Member | Result | Purpose |
+| --- | --- | --- |
+| `loadSequence(sequence, step?)` | `void` | Loads every step and opens one |
+| `getSequence()` | `SequenceDocument \| undefined` | Returns every step, the active one included |
+| `getActiveStep()` / `setActiveStep(index)` | `number` / `void` | Reads or changes the step shown |
+| `addStep(after?)` | `void` | Inserts a step after the given (default: active) step, starting from its end positions |
+| `renderStepImage(index?, options?)` | `Promise<Blob>` | Renders one step's image, e.g. to upload thumbnails |
+
+In sequence mode `data` and `toJSON()` return the sequence. Loading a plain `BoardDocument` leaves sequence mode.
+
 The viewer additionally exposes `getBoard()` for advanced integrations. The editor keeps its lower-level board available from `editor.instance?.getBoard()`.
 
 ## Events
@@ -136,7 +161,8 @@ viewer.addEventListener('viewportchange', ({ detail }) => {
 | Event | Source | Detail |
 | --- | --- | --- |
 | `ready` | both | `{ document, mode, sport }` |
-| `change` | editor | `{ document, json }` |
+| `change` | editor | `{ document, json, sequence?, step? }` (with a sequence, `json` holds the whole sequence) |
+| `stepchange` | editor | `{ step, count }` |
 | `save` | editor | `{ document, json }` |
 | `status` | editor | `{ message, tone }` |
 | `viewportchange` | both | `{ zoom, pan }` |
@@ -256,6 +282,22 @@ Text and marker values live in `element.data.text`. Free text accepts line break
 ```
 
 The editor converts `run`, `dribble`, and `pass` by updating `data.movement` and `style.line`; route geometry and attachments are preserved.
+
+A movement's optional `data.beat` (an integer from 1) orders the animation: movements sharing a beat play together, then the next beat. Documents without beats get them inferred from the ball's path (a pass then the receiver's action, give-and-go, a pass into a run).
+
+## Animation
+
+```js
+import { StepPlayer } from '@jacobdelcroix/sportsboard/animation';
+
+const player = new StepPlayer(viewer.getBoard(), [step1, step2, step3], { hold: 500 });
+player.addEventListener('statechange', ({ detail }) => console.log(detail.step, detail.beat));
+await player.play();            // every step, each continuing from the previous one
+await player.playStep(1, undefined, { fromPrevious: true });
+player.destroy();
+```
+
+`buildTimeline(document)` returns the pure timeline (`duration`, `frameAt(time)`, `endState()`) used by the player, for custom renderers or for starting a new step where another ends. `resolveBeats`, `inferBeats` and `compactBeats` read and normalize beats. Playback honors `reducedMotion`.
 
 Documents are validated against the active sport registry before loading. Unknown surfaces or elements, duplicate IDs, invalid coordinates, broken references, invalid attachments, and attachment cycles are rejected atomically.
 
