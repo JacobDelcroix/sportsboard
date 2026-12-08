@@ -1391,10 +1391,9 @@ export class SportsBoardEditor extends EventTarget {
   private startRename(): void {
     if (!this.steps) return;
     const caption = this.query<HTMLInputElement>('[data-step-field="caption"]');
-    const title = this.query<HTMLElement>('.sb-editor__step-title');
-    const folded = getComputedStyle(title).display !== 'none';
-    const holder = folded ? null : this.root.querySelector<HTMLElement>('.sb-editor__step.is-active')?.parentElement;
-    if (holder) holder.append(caption); else title.after(caption);
+    // Phones get a full-width field above the board; elsewhere it sits on the thumbnail.
+    if (this.root.clientWidth <= 680) this.query<HTMLElement>('.sb-editor__workspace').prepend(caption);
+    else this.root.querySelector<HTMLElement>('.sb-editor__step.is-active')?.parentElement?.append(caption);
     this.root.toggleAttribute('data-renaming', true);
     this.renameFrom = caption.value = this.steps[this.activeStep].caption ?? '';
     caption.hidden = false;
@@ -1488,7 +1487,7 @@ export class SportsBoardEditor extends EventTarget {
       const key = JSON.stringify(step.document);
       if (this.thumbnails.get(step.id)?.key === key) continue;
       let url: string;
-      try { url = await renderSportsBoardThumbnailDataURL({ data: step.document, sport: this.sport, width: 220, type: 'image/png' }); }
+      try { url = await renderSportsBoardThumbnailDataURL({ data: step.document, sport: this.sport, width: 360, type: 'image/png' }); }
       catch { continue; }
       if (run !== this.thumbnailRun) return;
       this.thumbnails.set(step.id, { key, url });
