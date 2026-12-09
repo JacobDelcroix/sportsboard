@@ -356,6 +356,7 @@ export class SportsBoardEditor extends EventTarget {
       this.dispatchEvent(new CustomEvent('viewportchange', { detail: (event as CustomEvent).detail }));
     });
     this.board = this.canvas.getBoard();
+    this.mountStepPlayButton();
     this.applySurfaceRatio(surface);
     this.board.addEventListener('change', event => {
       const detail = (event as CustomEvent<BoardChangeDetail>).detail;
@@ -1200,8 +1201,22 @@ export class SportsBoardEditor extends EventTarget {
     void player.play().then(() => { if (this.player === player) this.stopPreview(); });
   }
 
+  /** Plays only the current step, next to the zoom controls: the inspector's « Preview » hides the board on small screens. */
+  private mountStepPlayButton(): void {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'sb-editor__step-play';
+    button.dataset.action = 'play-step';
+    button.hidden = true;
+    button.innerHTML = ICONS.play;
+    button.addEventListener('click', () => this.preview());
+    this.boardHost.querySelector('.sb-canvas__viewport-controls')?.prepend(button);
+  }
+
   private startPlayer(documents: BoardDocument[], hold: number): StepPlayer {
     this.board.clearSelection();
+    // On phones and tablets the inspector replaces the board: a preview started from it is shown on the board.
+    if (this.root.dataset.mobilePanel !== 'board') this.showMobilePanel('board');
     const player = new StepPlayer(this.board, documents, { hold });
     this.player = player;
     this.root.dataset.previewing = 'true';
@@ -1438,6 +1453,11 @@ export class SportsBoardEditor extends EventTarget {
     const all = this.playsAll();
     button.querySelector('span')!.textContent = all ? this.messages.playAll : this.messages.preview;
     button.title = button.ariaLabel = all ? this.messages.playAllHint : this.messages.previewStep;
+    // « Play all » leaves no way to play only this step without the inspector, which hides the board on small screens.
+    const stepButton = this.root.querySelector<HTMLButtonElement>('[data-action="play-step"]');
+    if (!stepButton) return;
+    stepButton.hidden = !all;
+    stepButton.title = stepButton.ariaLabel = this.messages.previewStep;
   }
 
   /** The step list beside the board (under it on small screens): one thumbnail per step, then « New step ». */

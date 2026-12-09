@@ -4,6 +4,16 @@ All notable changes to SportsBoard are documented in this file. The project foll
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-09
+
+### Fixed
+
+- On phones and tablets, the sequence panel's « Preview » (and each beat's play button) no longer plays the step on a hidden board: the editor switches to the board panel first.
+
+### Added
+
+- On phones and tablets, a « Play this step » button beside the zoom controls when there are several steps, so a single step can be played without leaving the board (the main button keeps playing them all).
+
 ## [1.3.0] - 2026-12-09
 
 ### Changed

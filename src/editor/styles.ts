@@ -32,6 +32,7 @@ export const EDITOR_STYLES = `
 .sb-editor__preview-stop { position:absolute; inset:0; z-index:5; display:flex; align-items:flex-end; justify-content:center; padding:14px; border:0; background:transparent; cursor:pointer; }
 .sb-editor__preview-stop[hidden] { display:none; }
 .sb-editor__preview-stop span { border-radius:999px; background:rgba(15,23,42,.82); padding:7px 13px; color:#fff; font-size:11px; font-weight:800; box-shadow:0 8px 22px rgba(15,23,42,.3); }
+.sb-editor .sb-canvas__viewport-controls .sb-editor__step-play { display:none; }
 .sb-editor[data-previewing="true"] .sb-editor__toolbox, .sb-editor[data-previewing="true"] .sb-editor__fields { opacity:.55; pointer-events:none; }
 .sb-editor__sequence-header { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
 .sb-editor__sequence-header .sb-editor__section-title { margin:0 0 0 2px; }
@@ -323,6 +324,13 @@ export const EDITOR_STYLES = `
   .sb-editor__step-image { max-height:118px; }
   .sb-editor__step-add { width:100%; height:auto; min-height:40px; flex-direction:row; gap:6px; }
   .sb-editor__step-add svg { width:16px; height:16px; }
+}
+/* Phones and tablets: playing one step from the inspector would hide the board, so it is played from beside the zoom. */
+@container sb-editor (max-width:1024px) {
+  .sb-editor .sb-canvas__viewport-controls .sb-editor__step-play:not([hidden]) { display:grid; margin-right:3px; border-radius:6px; background:#f97316; color:#fff; }
+  .sb-editor .sb-canvas__viewport-controls .sb-editor__step-play:hover { background:#ea580c; color:#fff; }
+  .sb-editor__step-play svg { width:16px; height:16px; fill:none; stroke:currentColor; }
+  .sb-editor[data-previewing="true"] .sb-canvas__viewport-controls .sb-editor__step-play { display:none; }
 }
 /* Tablets: the board panel is one of three, and the bottom navigation needs room. */
 @container sb-editor (min-width:681px) and (max-width:1024px) {
