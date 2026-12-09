@@ -227,6 +227,7 @@ export class SportsBoardEditor extends EventTarget {
       <div class="sb-editor__body">
         <aside class="sb-editor__toolbox"></aside>
         <section class="sb-editor__workspace">
+          <input type="text" class="sb-editor__step-heading" data-step-field="heading" maxlength="120" hidden>
           <div class="sb-editor__board-frame">
             <div class="sb-editor__board" tabindex="0"></div>
             <button type="button" class="sb-editor__preview-stop" data-action="stop-preview" hidden><span></span></button>
@@ -235,7 +236,6 @@ export class SportsBoardEditor extends EventTarget {
             <div class="sb-editor__step-bar">
               <button type="button" class="sb-editor__icon-button sb-editor__step-nav" data-step-action="previous">${ICONS.left}</button>
               <strong class="sb-editor__step-position"></strong>
-              <span class="sb-editor__step-title" role="button" tabindex="0"></span>
               <button type="button" class="sb-editor__icon-button sb-editor__step-nav" data-step-action="next">${ICONS.right}</button>
               <span class="sb-editor__step-tools">
                 <button type="button" class="sb-editor__icon-button" data-step-action="earlier">${ICONS.left}</button>
@@ -524,9 +524,10 @@ export class SportsBoardEditor extends EventTarget {
       const card = (event.target as Element).closest<HTMLElement>('[data-step]');
       if (card) this.startRename();
     });
-    steps.addEventListener('keydown', event => {
-      if ((event.key === 'Enter' || event.key === ' ') && (event.target as Element).matches('.sb-editor__step-title')) { event.preventDefault(); this.startRename(); }
-    });
+    const heading = this.query<HTMLInputElement>('[data-step-field="heading"]');
+    heading.addEventListener('input', () => this.updateStepCaption(heading.value));
+    heading.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); this.focusBoard(); } });
+    heading.addEventListener('change', event => event.stopPropagation());
     caption.addEventListener('change', event => event.stopPropagation());
     const notes = this.query<HTMLTextAreaElement>('.sb-editor__notes');
     notes.addEventListener('input', () => this.flushNotes());
@@ -1025,6 +1026,9 @@ export class SportsBoardEditor extends EventTarget {
     const caption = this.query<HTMLInputElement>('[data-step-field="caption"]');
     caption.placeholder = this.messages.stepCaptionPlaceholder;
     caption.ariaLabel = this.messages.stepCaption;
+    const heading = this.query<HTMLInputElement>('[data-step-field="heading"]');
+    heading.placeholder = this.messages.stepCaptionPlaceholder;
+    heading.ariaLabel = heading.title = this.messages.stepCaption;
     for (const [action, label] of [['earlier', this.messages.moveStepEarlier], ['later', this.messages.moveStepLater], ['delete', this.messages.deleteStep], ['insert', this.messages.insertStep], ['previous', this.messages.previousStep], ['next', this.messages.nextStep], ['toggle-list', this.messages.showSteps]] as const) {
       const button = this.query<HTMLButtonElement>(`[data-step-action="${action}"]`);
       button.title = button.ariaLabel = label;
@@ -1325,7 +1329,6 @@ export class SportsBoardEditor extends EventTarget {
       if (index === this.activeStep && target.closest('.sb-editor__step-name')) return this.startRename();
       return this.setActiveStep(index);
     }
-    if (target.closest('.sb-editor__step-title')) return this.startRename();
     const action = target.closest<HTMLElement>('[data-step-action]')?.dataset.stepAction;
     switch (action) {
       case 'add': return this.addStep(this.steps ? this.steps.length - 1 : 0);
@@ -1387,14 +1390,13 @@ export class SportsBoardEditor extends EventTarget {
     this.setStatus(this.messages.stepMoved, 'success');
   }
 
-  /** Turns the active step's name into a text field, in the folded bar or on its thumbnail. */
+  /** Turns the active step's name into a text field on its thumbnail (phones have the title field above the board). */
   private startRename(): void {
     if (!this.steps) return;
+    const heading = this.query<HTMLInputElement>('[data-step-field="heading"]');
+    if (getComputedStyle(heading).display !== 'none') { heading.focus(); heading.select(); return; }
     const caption = this.query<HTMLInputElement>('[data-step-field="caption"]');
-    // Phones get a full-width field above the board; elsewhere it sits on the thumbnail.
-    if (this.root.clientWidth <= 680) this.query<HTMLElement>('.sb-editor__workspace').prepend(caption);
-    else this.root.querySelector<HTMLElement>('.sb-editor__step.is-active')?.parentElement?.append(caption);
-    this.root.toggleAttribute('data-renaming', true);
+    this.root.querySelector<HTMLElement>('.sb-editor__step.is-active')?.parentElement?.append(caption);
     this.renameFrom = caption.value = this.steps[this.activeStep].caption ?? '';
     caption.hidden = false;
     caption.focus();
@@ -1405,7 +1407,6 @@ export class SportsBoardEditor extends EventTarget {
     const caption = this.root.querySelector<HTMLInputElement>('[data-step-field="caption"]');
     if (!caption || caption.hidden) return;
     caption.hidden = true;
-    this.root.removeAttribute('data-renaming');
     this.query<HTMLElement>('.sb-editor__step-bar').append(caption);
     if (toBoard) this.focusBoard();
   }
@@ -1417,7 +1418,8 @@ export class SportsBoardEditor extends EventTarget {
     if (caption.trim()) step.caption = caption; else delete step.caption;
     const label = this.root.querySelector<HTMLElement>(`.sb-editor__step[data-step="${this.activeStep}"] .sb-editor__step-name`);
     if (label) label.textContent = this.stepName(this.activeStep);
-    this.query<HTMLElement>('.sb-editor__step-title').textContent = this.stepName(this.activeStep);
+    const heading = this.query<HTMLInputElement>('[data-step-field="heading"]');
+    if (document.activeElement !== heading) heading.value = step.caption ?? '';
     this.emitChange();
   }
 
@@ -1446,6 +1448,7 @@ export class SportsBoardEditor extends EventTarget {
     const container = this.root.querySelector<HTMLElement>('.sb-editor__steps');
     if (!container) return;
     container.hidden = !this.steps;
+    this.query<HTMLInputElement>('[data-step-field="heading"]').hidden = !this.steps;
     this.root.toggleAttribute('data-sequence', Boolean(this.steps));
     if (!this.steps) return;
     const steps = this.steps;
@@ -1463,9 +1466,8 @@ export class SportsBoardEditor extends EventTarget {
     }).join('') + `<li><button type="button" class="sb-editor__step-add" data-step-action="add" title="${escapeHtml(this.messages.addStepHint)}" ${steps.length >= MAX_SEQUENCE_STEPS ? 'disabled' : ''}>${ICONS.plus}<span>${escapeHtml(this.messages.addStep)}</span></button></li>`;
     list.querySelector('.is-active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     this.query<HTMLElement>('.sb-editor__step-position').textContent = this.message('stepPosition', { number: this.activeStep + 1, count: steps.length });
-    this.query<HTMLElement>('.sb-editor__step-title').textContent = this.stepName(this.activeStep);
-    const title = this.query<HTMLElement>('.sb-editor__step-title');
-    title.title = title.ariaLabel = this.messages.renameStep;
+    const heading = this.query<HTMLInputElement>('[data-step-field="heading"]');
+    if (document.activeElement !== heading) heading.value = steps[this.activeStep].caption ?? '';
     for (const [action, disabled] of [['earlier', this.activeStep === 0], ['later', this.activeStep === steps.length - 1], ['delete', steps.length < 2], ['previous', this.activeStep === 0], ['next', this.activeStep === steps.length - 1]] as const) {
       this.query<HTMLButtonElement>(`[data-step-action="${action}"]`).disabled = disabled;
     }
