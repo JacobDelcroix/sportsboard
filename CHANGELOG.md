@@ -4,6 +4,12 @@ All notable changes to SportsBoard are documented in this file. The project foll
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-10
+
+### Fixed
+
+- ⌘/Ctrl + S reaches the host page again when the editor hides its own Save button (`showSave: false` / `show-save="false"`), so the page's own save shortcut keeps working while the board has focus.
+
 ## [1.4.0] - 2026-12-10
 
 ### Added

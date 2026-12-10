@@ -3,6 +3,7 @@ import { MODE_PRESETS, Registry, SportsBoard, type BoardDocument, type BoardPerm
 import { findFreeSpot } from '../src/editor/placement.js';
 import { elementName } from '../src/editor/sequence.js';
 import { resolveEditorMessages } from '../src/editor/i18n.js';
+import { SportsBoardEditor } from '../src/editor/editor.js';
 
 const document = (...points: Array<[number, number]>): BoardDocument => ({
   schema: 'sportsboard',
@@ -128,5 +129,34 @@ describe('grouped updates', () => {
     const board = fakeBoard();
     expect(board.updateMany([])).toEqual([]);
     expect(board.emitChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('the save shortcut', () => {
+  type ShortcutEditor = { options: { showSave?: boolean }; save: () => void; query: () => unknown; handleShortcut: (event: KeyboardEvent) => void };
+  const press = (showSave: boolean | undefined) => {
+    for (const name of ['HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement']) vi.stubGlobal(name, class {});
+    const editor = Object.create(SportsBoardEditor.prototype) as ShortcutEditor;
+    editor.options = { showSave };
+    editor.save = vi.fn();
+    editor.query = () => ({ open: false, hidden: true });
+    const event = { key: 's', metaKey: true, ctrlKey: false, altKey: false, target: null, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    editor.handleShortcut(event as unknown as KeyboardEvent);
+    vi.unstubAllGlobals();
+    return { editor, event };
+  };
+
+  it('saves and keeps the browser away when the Save button is shown', () => {
+    const { editor, event } = press(undefined);
+    expect(editor.save).toHaveBeenCalledOnce();
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(event.stopPropagation).toHaveBeenCalled();
+  });
+
+  it('leaves ⌘S to the host page when the Save button is hidden', () => {
+    const { editor, event } = press(false);
+    expect(editor.save).not.toHaveBeenCalled();
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(event.stopPropagation).not.toHaveBeenCalled();
   });
 });

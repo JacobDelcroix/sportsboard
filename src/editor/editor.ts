@@ -914,10 +914,12 @@ export class SportsBoardEditor extends EventTarget {
     const notesOpen = !this.query<HTMLElement>('.sb-editor__notes-overlay').hidden;
 
     if (command && key === 's' && !event.altKey) {
+      // Without its own Save button the editor leaves ⌘S to the host page, which saves its way.
+      if (this.options.showSave === false) return;
       // The browser's « Save page » is never what a coach means here.
       event.preventDefault();
       event.stopPropagation();
-      if (this.options.showSave !== false) this.save();
+      this.save();
       return;
     }
     // Help and notes are modal: the hidden board must not react to Backspace or ⌘Z typed there.
