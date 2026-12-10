@@ -41,12 +41,25 @@ export const explicitBeat = (element: BoardElement): number | undefined => {
   return Number.isInteger(beat) && beat > 0 ? beat : undefined;
 };
 
-/** Every movement arrow of a document, in drawing order. */
+/** A movement arrow drawn only to show an option: it stays on the board and is never played. */
+export const isStill = (element: BoardElement): boolean => element.data?.animate === false;
+
+/** Every movement arrow of a document that plays, in drawing order. Still arrows are left out. */
 export function actionsOf(document: BoardDocument): Action[] {
   const actions: Action[] = [];
   for (const connector of document.elements) {
     const kind = movementOf(connector);
-    if (kind) actions.push({ id: connector.id, kind, connector, beat: explicitBeat(connector) });
+    if (kind && !isStill(connector)) actions.push({ id: connector.id, kind, connector, beat: explicitBeat(connector) });
+  }
+  return actions;
+}
+
+/** The movement arrows marked as not animated, in drawing order. */
+export function stillActionsOf(document: BoardDocument): Action[] {
+  const actions: Action[] = [];
+  for (const connector of document.elements) {
+    const kind = movementOf(connector);
+    if (kind && isStill(connector)) actions.push({ id: connector.id, kind, connector });
   }
   return actions;
 }

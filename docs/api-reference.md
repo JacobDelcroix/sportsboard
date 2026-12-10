@@ -292,6 +292,8 @@ The editor converts `run`, `dribble`, and `pass` by updating `data.movement` and
 
 A movement's optional `data.beat` (an integer from 1) orders the animation: movements sharing a beat play together, then the next beat. Documents without beats get them inferred from the ball's path (a pass then the receiver's action, give-and-go, a pass into a run).
 
+`data.animate: false` marks a movement drawn only to show an option: it stays on the board while the step plays, gets no beat, and is left out of beat inference (a still pass does not hand over the ball). In the editor, pick « Not animated » in the arrow's Beat menu, or drag it into the « Not animated » group of the Sequence panel; drag it back into a beat to animate it. `actionsOf(document)` returns only the played movements, `stillActionsOf(document)` the still ones.
+
 ## Animation
 
 ```js
@@ -299,7 +301,7 @@ import { StepPlayer } from '@jacobdelcroix/sportsboard/animation';
 
 const player = new StepPlayer(viewer.getBoard(), [step1, step2, step3], { hold: 500 });
 player.addEventListener('statechange', ({ detail }) => console.log(detail.step, detail.beat));
-await player.play();            // every step, each continuing from the previous one
+await player.play();            // every step, each continuing from the previous one, then back to the first step
 await player.playStep(1, undefined, { fromPrevious: true });
 player.destroy();
 ```

@@ -515,7 +515,7 @@ export class SportsBoard extends EventTarget {
   private showBeatBadges(): boolean {
     const beats = new Set<number>();
     for (const element of this.document.elements) {
-      if (element.type !== CoreElements.connector) continue;
+      if (element.type !== CoreElements.connector || element.data?.animate === false) continue;
       const beat = Number(element.data?.beat);
       if (Number.isInteger(beat) && beat > 0) beats.add(beat);
     }

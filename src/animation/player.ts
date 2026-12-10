@@ -84,7 +84,7 @@ export class StepPlayer extends EventTarget {
 
   toggle(): Promise<void> { return this.playing ? Promise.resolve(this.stop()) : this.play(); }
 
-  /** Plays from the current step to the last one. */
+  /** Plays from the current step to the last one, then shows the first step as drawn again. */
   async play(): Promise<void> {
     const run = this.start();
     try { await this.playFrom(run); }
@@ -95,8 +95,6 @@ export class StepPlayer extends EventTarget {
     const live = (): boolean => this.run === run;
     const last = this.documents.length - 1;
     if (last < 0) return this.finish(run);
-    if (this.current >= last && this.finished) this.current = 0;
-    this.finished = false;
     this.board.showFrame(this.documents[this.current]);
     this.emit();
     if (!await this.wait(this.hold * .6, live)) return;
@@ -113,11 +111,12 @@ export class StepPlayer extends EventTarget {
       this.emit();
       if (!await this.wait(this.hold, live)) return;
     }
-    this.finished = true;
+    if (!await this.wait(this.hold, live)) return;
+    this.current = 0;
+    this.board.showFrame(this.documents[0]);
     this.finish(run);
   }
 
-  /** Plays one step's arrows (or one beat of it), then shows the step as drawn again. */
   /**
    * Plays one step's arrows (or one beat). With `fromPrevious`, the board first glides from
    * where the previous step ended, as it does when the whole sequence plays.
@@ -169,8 +168,6 @@ export class StepPlayer extends EventTarget {
     this.stop();
     this.board.endFrame();
   }
-
-  private finished = false;
 
   private get hold(): number { return (this.options.hold ?? 900) / (this.options.speed ?? 1); }
 

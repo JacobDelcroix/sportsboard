@@ -4,6 +4,17 @@ All notable changes to SportsBoard are documented in this file. The project foll
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-10
+
+### Added
+
+- Movements that are not animated: an arrow drawn only to show an option (`data.animate: false`) stays on the board while the step plays, gets no beat and does not change who has the ball. The editor offers « Not animated » at the top of an arrow's Beat menu, and the Sequence panel lists these arrows in their own group; drag one into a beat to animate it again, or a played arrow into the group to stop animating it.
+- `isStill(element)` and `stillActionsOf(document)` in `@jacobdelcroix/sportsboard/animation`.
+
+### Fixed
+
+- `StepPlayer.play()` shows the first step as drawn again once the sequence has played, instead of staying on the last movements' end position. Stopping mid-way still stays where it stopped.
+
 ## [1.4.1] - 2026-12-10
 
 ### Fixed

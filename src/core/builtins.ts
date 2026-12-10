@@ -145,7 +145,7 @@ const routeLength = (points: PixelPoint[]): number => {
 /** Sequence number ("temps") drawn near the start of a movement. */
 const withBeatBadge = (group: Konva.Group, element: BoardElement, centerline: PixelPoint[], color: string, visible: boolean): Konva.Group => {
   const beat = Number(element.data?.beat);
-  if (!visible || !Number.isInteger(beat) || beat < 1 || centerline.length < 2) return group;
+  if (!visible || element.data?.animate === false || !Number.isInteger(beat) || beat < 1 || centerline.length < 2) return group;
   const total = routeLength(centerline);
   const at = Math.min(total * .5, Math.max(22, total * .16));
   let walked = 0;

@@ -75,6 +75,10 @@ export const EDITOR_STYLES = `
 .sb-editor__beat li[data-action-id] i[data-kind="screen"] { height:9px; width:14px; background:linear-gradient(var(--sb-action-color),var(--sb-action-color)) left center/11px 3px no-repeat,linear-gradient(var(--sb-action-color),var(--sb-action-color)) right center/3px 9px no-repeat; }
 .sb-editor__new-beat { width:100%; min-height:36px; margin-top:8px; border:1px dashed #94a3b8; border-radius:10px; background:transparent; color:#475569; font-size:11px; font-weight:800; }
 .sb-editor__new-beat:hover { border-color:#60a5fa; color:#1d4ed8; background:#eff6ff; }
+.sb-editor__beat--still { margin-top:8px; border-style:dashed; background:#f8fafc; }
+.sb-editor__beat--still .sb-editor__beat-number { background:#94a3b8; }
+.sb-editor__beat--still li[data-action-id] { background:#fff; color:#475569; }
+.sb-editor__beat--still .sb-editor__hint { margin:6px 2px 0; }
 .sb-editor__sequence .sb-editor__secondary-button { margin-top:10px; min-height:34px; }
 .sb-editor__body { min-height:0; flex:1; display:grid; grid-template-columns:224px minmax(360px,1fr) 260px; overflow:hidden; background:var(--sb-workspace); }
 .sb-editor__toolbox { min-width:0; min-height:0; max-height:100%; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; scrollbar-width:thin; padding:14px 10px 20px 12px; border-right:1px solid var(--sb-line); background:#f8fafc; }

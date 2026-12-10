@@ -98,6 +98,10 @@ export interface EditorMessages extends ViewerMessages {
   sequenceHint: string;
   sequenceEmpty: string;
   newBeat: string;
+  notAnimated: string;
+  notAnimatedSection: string;
+  notAnimatedHint: string;
+  notAnimatedUpdated: string;
   newBeatHint: string;
   autoOrder: string;
   autoOrdered: string;

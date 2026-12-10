@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardDocument, BoardElement } from '../src/core/index.js';
-import { buildTimeline, buildTransition, inferBeats, resolveBeats, withBeats } from '../src/animation/index.js';
+import { actionsOf, buildTimeline, buildTransition, inferBeats, resolveBeats, stillActionsOf, StepPlayer, withBeats, type StepPlayerState } from '../src/animation/index.js';
 
 const attacker = (id: string, x: number, y: number, number: number): BoardElement => ({ id, type: 'basketball.attacker', x, y, data: { number } });
 const ball = (holder: string): BoardElement => ({ id: 'ball', type: 'basketball.ball', x: 0, y: 0, attachment: { element: holder, anchor: { x: .94, y: .28 } } });
@@ -131,5 +131,81 @@ describe('timeline', () => {
 
   it('is still for a step without arrows', () => {
     expect(buildTimeline(doc(attacker('p1', .5, .5, 1))).duration).toBe(0);
+  });
+});
+
+describe('step player', () => {
+  const board = () => {
+    const frames: BoardDocument[] = [];
+    return { frames, target: { registry: { getSurface: () => ({ ratio: 1 }) } as never, showFrame: (frame: BoardDocument) => { frames.push(frame); }, endFrame: () => {} } };
+  };
+  const first = doc(attacker('p1', .5, .8, 1), arrow('cut', 'run', { element: 'p1' }, { x: .5, y: .3 }));
+  const second = doc(attacker('p1', .5, .3, 1), arrow('cut2', 'run', { element: 'p1' }, { x: .2, y: .3 }));
+
+  it('shows the first step as drawn again once the whole sequence has played', async () => {
+    const { frames, target } = board();
+    const player = new StepPlayer(target, [first, second], { hold: 0, reducedMotion: true });
+    const states: StepPlayerState[] = [];
+    player.addEventListener('statechange', event => states.push((event as CustomEvent<StepPlayerState>).detail));
+    await player.play();
+    expect(frames.at(-1)).toEqual(first);
+    expect(player.state).toMatchObject({ step: 0, playing: false });
+    expect(states.at(-1)).toMatchObject({ step: 0, playing: false });
+  });
+
+  it('comes back to the drawn step when a single step is animated', async () => {
+    const { frames, target } = board();
+    const player = new StepPlayer(target, [first], { hold: 0, reducedMotion: true });
+    await player.play();
+    expect(frames.at(-1)).toEqual(first);
+    expect(frames.some(frame => find(frame, 'p1')?.y !== .8)).toBe(true);
+  });
+
+  it('stays where it stopped when stopped mid-way', async () => {
+    const { frames, target } = board();
+    const player = new StepPlayer(target, [first, second], { hold: 5, reducedMotion: true });
+    const playing = player.play();
+    await new Promise(resolve => setTimeout(resolve, 8));
+    player.stop();
+    await playing;
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(frames.at(-1)).not.toEqual(first);
+  });
+});
+
+describe('still arrows (not animated)', () => {
+  const still = (element: BoardElement): BoardElement => ({ ...element, data: { ...(element.data ?? {}), animate: false } });
+  const option = () => doc(
+    attacker('p1', .5, .8, 1), attacker('p2', .2, .6, 2), attacker('p3', .8, .6, 3), ball('p1'),
+    arrow('pass', 'pass', { element: 'p1' }, { element: 'p2' }),
+    still(arrow('option', 'pass', { element: 'p1' }, { element: 'p3' })),
+    arrow('shot', 'shot', { element: 'p2' }, { x: .5, y: .05 })
+  );
+
+  it('leaves them out of the played movements and lists them apart', () => {
+    expect(actionsOf(option()).map(action => action.id)).toEqual(['pass', 'shot']);
+    expect(stillActionsOf(option()).map(action => action.id)).toEqual(['option']);
+  });
+
+  it('gives them no beat and does not let them change who has the ball', () => {
+    const beats = resolveBeats(option());
+    expect(beats.has('option')).toBe(false);
+    expect(beats.get('pass')).toBe(1);
+    expect(beats.get('shot')).toBe(2);
+  });
+
+  it('keeps them drawn while the step plays, then drops them with the other arrows', () => {
+    const timeline = buildTimeline(option());
+    const middle = timeline.frameAt(timeline.duration / 2);
+    expect(find(middle, 'option')).toEqual(find(option(), 'option'));
+    expect(find(timeline.frameAt(timeline.duration), 'option')).toEqual(find(option(), 'option'));
+    expect(find(timeline.endState(), 'option')).toBeUndefined();
+  });
+
+  it('plays nothing when every arrow is still', () => {
+    const document = doc(attacker('p1', .5, .8, 1), still(arrow('cut', 'run', { element: 'p1' }, { x: .5, y: .3 })));
+    const timeline = buildTimeline(document);
+    expect(timeline.beats).toEqual([]);
+    expect(find(timeline.frameAt(timeline.duration), 'p1')).toMatchObject({ x: .5, y: .8 });
   });
 });

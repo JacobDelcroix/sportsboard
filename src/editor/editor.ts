@@ -1,9 +1,9 @@
 import { CoreElements, isSequenceDocument, MAX_SEQUENCE_STEPS, sequenceStepId, validateBoardDocument, validateSequenceDocument, type SportsBoard, type BoardChangeDetail, type BoardDocument, type BoardElement, type BoardElementActivateDetail, type BoardImageOptions, type BoardWaypointDetail, type Endpoint, type HistoryState, type Point, type SequenceDocument, type SequenceStep } from '../core/index.js';
 import { defineSportsBoardViewerElement, SportsBoardViewerElement } from '../element/viewer-element.js';
 import { renderSportsBoardThumbnail, renderSportsBoardThumbnailDataURL, SportsBoardCanvas, type SportsBoardThumbnailOptions } from '../viewer/index.js';
-import { actionsOf, buildTimeline, compactBeats, inferBeats, matchElements, resolveBeats, StepPlayer, type StepPlayerState } from '../animation/index.js';
+import { actionsOf, buildTimeline, compactBeats, inferBeats, isStill, matchElements, movementOf, resolveBeats, StepPlayer, type StepPlayerState } from '../animation/index.js';
 import { createClipboardElement } from './clipboard.js';
-import { SequencePanel } from './sequence.js';
+import { SequencePanel, type StillChange } from './sequence.js';
 import { attachToSelectedMagnetTarget, shouldRefreshColorPalette, steppedRotation } from './change.js';
 import { createCoreEditorTools, movementConversionPatch, type ConvertibleMovement } from './generic-tools.js';
 import { resolveEditorMessages } from './i18n.js';
@@ -365,7 +365,7 @@ export class SportsBoardEditor extends EventTarget {
       ratio: () => this.surfaceRatio(),
       selectedId: () => this.selectedId,
       select: id => this.board.select(id),
-      setBeats: (beats, message) => this.setBeats(beats, message),
+      setBeats: (beats, message, still) => this.setBeats(beats, message, still),
       autoOrder: () => this.autoOrder(),
       play: beat => this.preview(beat)
     });
@@ -542,9 +542,21 @@ export class SportsBoardEditor extends EventTarget {
     this.query<HTMLSelectElement>('[data-field="beat"] select').addEventListener('change', event => {
       event.stopPropagation();
       if (!this.selectedId) return;
-      const beats = resolveBeats(this.board.getDocument(), { ratio: this.surfaceRatio() });
-      beats.set(this.selectedId, Number((event.currentTarget as HTMLSelectElement).value));
-      this.setBeats(compactBeats(beats), this.messages.beatUpdated);
+      const id = this.selectedId;
+      const document = this.board.getDocument();
+      const element = document.elements.find(item => item.id === id);
+      if (!element) return;
+      const beats = resolveBeats(document, { ratio: this.surfaceRatio() });
+      const value = Number((event.currentTarget as HTMLSelectElement).value);
+      const wasStill = isStill(element);
+      if (value === 0) {
+        if (wasStill) return;
+        beats.delete(id);
+        this.setBeats(compactBeats(beats), this.messages.notAnimatedUpdated, { id, still: true });
+        return;
+      }
+      beats.set(id, value);
+      this.setBeats(compactBeats(beats), this.messages.beatUpdated, wasStill ? { id, still: false } : undefined);
     });
     this.query<HTMLDialogElement>('.sb-editor__help').addEventListener('click', event => {
       if (event.target === event.currentTarget) this.closeHelp();
@@ -1320,18 +1332,27 @@ export class SportsBoardEditor extends EventTarget {
   }
 
   /** Stores beats; returns true when something changed. */
-  private writeBeats(beats: ReadonlyMap<string, number>, recordHistory: boolean): boolean {
+  private writeBeats(beats: ReadonlyMap<string, number>, recordHistory: boolean, still?: StillChange): boolean {
     const patches = this.board.getDocument().elements.flatMap(element => {
+      let data: Record<string, unknown> = { ...(element.data ?? {}) };
+      let changed = false;
+      if (still?.id === element.id) {
+        // A still arrow keeps no beat: it is drawn, never played.
+        if (still.still) { delete data.beat; data.animate = false; }
+        else delete data.animate;
+        changed = true;
+      }
       const beat = beats.get(element.id);
-      return beat === undefined || element.data?.beat === beat ? [] : [{ id: element.id, patch: { data: { ...(element.data ?? {}), beat } } }];
+      if (beat !== undefined && data.beat !== beat) { data = { ...data, beat }; changed = true; }
+      return changed ? [{ id: element.id, patch: { data } }] : [];
     });
     this.board.updateMany(patches, { recordHistory });
     return patches.length > 0;
   }
 
-  private setBeats(beats: Map<string, number>, message: string): void {
+  private setBeats(beats: Map<string, number>, message: string, still?: StillChange): void {
     try {
-      if (this.writeBeats(beats, true)) this.setStatus(message, 'success');
+      if (this.writeBeats(beats, true, still)) this.setStatus(message, 'success');
       this.updateSelection();
     } catch (error) { this.setStatus((error as Error).message, 'error'); }
   }
@@ -1355,17 +1376,19 @@ export class SportsBoardEditor extends EventTarget {
   private updateBeatField(element: BoardElement): void {
     const field = this.query<HTMLElement>('[data-field="beat"]');
     const beats = resolveBeats(this.board.getDocument(), { ratio: this.surfaceRatio() });
+    const still = isStill(element) && movementOf(element) !== undefined;
     const beat = beats.get(element.id);
-    field.hidden = beat === undefined;
-    if (beat === undefined) return;
-    const count = Math.max(...beats.values());
+    field.hidden = beat === undefined && !still;
+    if (beat === undefined && !still) return;
+    const count = beats.size ? Math.max(...beats.values()) : 0;
     const select = field.querySelector('select')!;
-    select.innerHTML = Array.from({ length: count + 1 }, (_, index) => {
+    const options = Array.from({ length: count + 1 }, (_, index) => {
       const value = index + 1;
       const label = value > count ? `${this.messages.beatOption.replace('{beat}', String(value))} (${this.messages.newBeat.toLowerCase()})` : this.messages.beatOption.replace('{beat}', String(value));
       return `<option value="${value}">${label}</option>`;
-    }).join('');
-    select.value = String(beat);
+    });
+    select.innerHTML = [`<option value="0">${this.messages.notAnimated}</option>`, ...options].join('');
+    select.value = still ? '0' : String(beat);
   }
 
   /** Plays the step (or one beat) on the board itself. Any click or edit stops it. */

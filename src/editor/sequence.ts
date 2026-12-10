@@ -1,4 +1,4 @@
-import { actionRoles, actionsOf, compactBeats, resolveBeats, type Action, type ActionRole } from '../animation/index.js';
+import { actionRoles, actionsOf, compactBeats, resolveBeats, stillActionsOf, type Action, type ActionRole } from '../animation/index.js';
 import type { BoardDocument, BoardElement } from '../core/index.js';
 import type { EditorMessages } from './types.js';
 
@@ -8,10 +8,14 @@ export interface SequenceHooks {
   ratio(): number;
   selectedId(): string | null;
   select(id: string): void;
-  setBeats(beats: Map<string, number>, message: string): void;
+  /** Stores beats; `still` also turns one arrow into a still arrow, or back into a played one. */
+  setBeats(beats: Map<string, number>, message: string, still?: StillChange): void;
   autoOrder(): void;
   play(beat?: number): void;
 }
+
+/** One arrow changing between played and still (drawn only). */
+export interface StillChange { id: string; still: boolean }
 
 const escape = (value: string): string => value.replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`);
 const ICON_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none"/></svg>';
@@ -111,9 +115,21 @@ export class SequencePanel {
     const { messages } = this.hooks;
     const document = this.hooks.document();
     const actions = actionsOf(document);
+    const stills = stillActionsOf(document);
     const selected = this.hooks.selectedId();
+    const stillSection = stills.length ? `<section class="sb-editor__beat sb-editor__beat--still" data-drop-beat="0">
+        <header><span class="sb-editor__beat-number" aria-hidden="true">–</span><strong>${escape(messages.notAnimatedSection)}</strong></header>
+        <ul>
+          ${stills.map(action => `<li draggable="true" data-action-id="${escape(action.id)}" class="${action.id === selected ? 'is-selected' : ''}">
+            <i style="--sb-action-color:${escape(String(action.connector.style?.color ?? '#2563eb'))}" data-kind="${action.kind}" aria-hidden="true"></i>
+            <span>${escape(describeAction(action, document, messages))}</span>
+            <b aria-hidden="true">⋮⋮</b>
+          </li>`).join('')}
+        </ul>
+        <p class="sb-editor__hint">${escape(messages.notAnimatedHint)}</p>
+      </section>` : '';
     if (!actions.length) {
-      this.host.innerHTML = `<h2 class="sb-editor__section-title">${escape(messages.sequence)}</h2><p class="sb-editor__hint">${escape(messages.sequenceEmpty)}</p>`;
+      this.host.innerHTML = `<h2 class="sb-editor__section-title">${escape(messages.sequence)}</h2><p class="sb-editor__hint">${escape(messages.sequenceEmpty)}</p>${stills.length ? stillSection + `<button type="button" class="sb-editor__new-beat" data-sequence="new" data-drop-beat="1" title="${escape(messages.newBeatHint)}">＋ ${escape(messages.newBeat)}</button>` : ''}`;
       return;
     }
     const beats = resolveBeats(document, { ratio: this.hooks.ratio() });
@@ -153,6 +169,7 @@ export class SequencePanel {
         }).join('')}
       </ol>
       <button type="button" class="sb-editor__new-beat" data-sequence="new" data-drop-beat="${count + 1}" title="${escape(messages.newBeatHint)}">＋ ${escape(messages.newBeat)}</button>
+      ${stillSection}
       <p class="sb-editor__hint">${escape(messages.sequenceHint)}</p>
       <button type="button" class="sb-editor__secondary-button" data-sequence="auto">${escape(messages.autoOrder)}</button>`;
   }
@@ -177,7 +194,8 @@ export class SequencePanel {
         }
         case 'new': {
           const selected = this.hooks.selectedId();
-          if (selected && actionsOf(this.hooks.document()).some(action => action.id === selected)) this.moveTo(selected, Number(button.dataset.dropBeat));
+          const document = this.hooks.document();
+          if (selected && [...actionsOf(document), ...stillActionsOf(document)].some(action => action.id === selected)) this.moveTo(selected, Number(button.dataset.dropBeat));
           return;
         }
       }
@@ -191,11 +209,19 @@ export class SequencePanel {
     return resolveBeats(this.hooks.document(), { ratio: this.hooks.ratio() });
   }
 
+  /** Moves an arrow to a beat; beat 0 makes it a still arrow, a beat brings a still arrow back into play. */
   private moveTo(id: string, beat: number): void {
     const beats = this.current();
-    if (!beats.has(id) || !Number.isFinite(beat) || beat < 1) return;
+    const still = stillActionsOf(this.hooks.document()).some(action => action.id === id);
+    if ((!beats.has(id) && !still) || !Number.isInteger(beat) || beat < 0) return;
+    if (beat === 0) {
+      if (still) return;
+      beats.delete(id);
+      this.hooks.setBeats(compactBeats(beats), this.hooks.messages.notAnimatedUpdated, { id, still: true });
+      return;
+    }
     beats.set(id, beat);
-    this.hooks.setBeats(compactBeats(beats), this.hooks.messages.beatUpdated);
+    this.hooks.setBeats(compactBeats(beats), this.hooks.messages.beatUpdated, still ? { id, still: false } : undefined);
   }
 
   private swap(beat: number, other: number): void {
