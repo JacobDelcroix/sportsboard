@@ -1,4 +1,4 @@
-import { SportsBoard, type BoardDocument, type BoardImageOptions } from '../core/index.js';
+import { BOARD_ZOOM_LIMITS, SportsBoard, type BoardDocument, type BoardImageOptions } from '../core/index.js';
 import { mountViewerStyles } from './styles.js';
 import { resolveViewerMessages } from './i18n.js';
 import type { SportsBoardCanvasOptions, ViewerMessages } from './types.js';
@@ -72,12 +72,15 @@ export class SportsBoardCanvas extends EventTarget {
     const update = (): void => {
       const { zoom, pan } = this.board.getUIState();
       value.value = `${Math.round(zoom * 100)} %`;
-      zoomOut.disabled = zoom <= 1;
-      zoomIn.disabled = zoom >= 2;
-      reset.disabled = zoom <= 1 && pan.x === 0 && pan.y === 0;
+      zoomOut.disabled = zoom <= BOARD_ZOOM_LIMITS.min;
+      zoomIn.disabled = zoom >= BOARD_ZOOM_LIMITS.max;
+      reset.disabled = zoom <= BOARD_ZOOM_LIMITS.min && pan.x === 0 && pan.y === 0;
+      controls.dataset.zoomed = String(!reset.disabled);
     };
-    zoomOut.addEventListener('click', () => this.board.setZoom(this.board.getUIState().zoom - .25));
-    zoomIn.addEventListener('click', () => this.board.setZoom(this.board.getUIState().zoom + .25));
+    // Quarter steps up to 200 %, half steps beyond, so 400 % is a few taps away.
+    const step = (zoom: number, direction: 1 | -1): number => zoom + direction * (zoom > 2 || (zoom === 2 && direction > 0) ? .5 : .25);
+    zoomOut.addEventListener('click', () => this.board.setZoom(step(this.board.getUIState().zoom, -1)));
+    zoomIn.addEventListener('click', () => this.board.setZoom(step(this.board.getUIState().zoom, 1)));
     reset.addEventListener('click', () => this.board.resetViewport());
     this.board.addEventListener('viewportchange', update);
     this.root.append(controls);

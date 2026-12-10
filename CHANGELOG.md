@@ -4,6 +4,40 @@ All notable changes to SportsBoard are documented in this file. The project foll
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-10
+
+### Added
+
+- Double-click (or double-tap) a movement to add a curve point exactly where the pointer is; the « Add curve » button stays. The board emits `waypointadd` and `waypointremove`.
+- The inspector names the selected element (« Attacker number 1 », « Pass ») with Duplicate and Delete buttons, and says what to do when nothing is selected.
+- Unsaved changes: `isDirty()`, `setDirty()`, a `dirtychange` event and a dot on the Save button. Leaving the page with unsaved changes asks first when the Save button is shown, or with `warnOnUnsavedChanges` / the `warn-unsaved` attribute. ⌘/Ctrl + S saves instead of opening the browser's « Save page ».
+- Keyboard: the arrow keys move the selection (Shift: further); R and Shift + R rotate it.
+- The help shows touch gestures instead of keyboard shortcuts on touch screens.
+- `SportsBoard.updateMany()`, `canUndo()`, `canRedo()` and `BOARD_ZOOM_LIMITS`.
+
+### Changed
+
+- Zoom goes up to 400 % (was 200 %), for precise placement on a full court on a phone.
+- A tapped tool lands near the center but beside what is already there, instead of on top of it.
+- Bigger touch targets: players and balls answer a finger in a wider radius, larger transformer and route handles, 40 px zoom buttons. The zoom bar fades while unused and hides its reset button at 100 %.
+- Undo, redo, delete and clear look unavailable when they would do nothing. Clearing the board asks for confirmation.
+- Attackers read « #1 runs » / « #2 passes to #3 » in the sequence panel.
+- Error messages stay six seconds; on phones and tablets messages appear above the panel tabs instead of over the step title.
+- The palette no longer repeats board colors it already holds; long tool names wrap on two lines instead of being cut.
+- The notes drawer says notes are saved with the diagram, not « automatically ».
+- Faster editing of long sequences: one serialization per change, beats written in one update, notes no longer redraw thumbnails and ghosts, thumbnails and ghosts recomputed only for the steps that changed.
+
+### Fixed
+
+- Touch: a tap on the empty court deselects; a pinch started with a finger on a player no longer drags it; a long press no longer opens the browser's image menu.
+- A viewer at 100 % no longer blocks page scrolling under one finger; pinch and pan still work once zoomed.
+- Shortcuts no longer act on the hidden board while the help or notes are open, and « ? » no longer opens the help over the notes. The notes drawer keeps keyboard focus inside it.
+- Undoing a court change puts every step of a sequence back on the same court.
+- Moving the editor element in the page, or changing its locale, court or save button, no longer wipes the undo history or the step shown.
+- « Add curve » on a phone shows the board, where the new handle is. The Space key that stops a preview no longer also presses the focused button.
+- Screen readers: messages are announced reliably, player tools, color swatches and court buttons have proper names and states, the board has one tab stop and a label.
+- The « select an element first » error for movements is translated.
+
 ## [1.3.1] - 2026-12-09
 
 ### Fixed

@@ -36,7 +36,9 @@ Zoom and pan remain available in viewer mode when `interactive` is enabled becau
 
 ## Editor interaction model
 
-The full editor provides its own keyboard and touch interaction layer. Copy, cut, paste, delete, undo, and redo apply to the current selection. The left and right arrow keys rotate a transformable selection by ten degrees per key press. Keyboard commands are ignored while the user is typing in the number, text, movement label, movement type, or notes fields. Pasted elements receive a small offset and a new ID; attached items and connector endpoints are pasted as independent, movable geometry.
+The full editor provides its own keyboard and touch interaction layer. Copy, cut, paste, delete, undo, and redo apply to the current selection. The arrow keys move the selection by 1 % of the board (5 % with Shift), R and Shift + R rotate a transformable selection by ten degrees, and ⌘/Ctrl + S saves when the Save button is shown. Shortcuts are ignored while the help or notes are open.
+
+On touch screens, a tap on the empty court deselects, a pinch zooms up to 400 % without moving the player a finger may already hold, a double-tap on an arrow adds a curve point at that spot and a double-tap on a curve point removes it. A viewer at 100 % leaves one-finger gestures to the page so it can scroll past the board. Keyboard commands are ignored while the user is typing in the number, text, movement label, movement type, or notes fields. Pasted elements receive a small offset and a new ID; attached items and connector endpoints are pasted as independent, movable geometry.
 
 Board notes are edited in a dedicated drawer and synchronized with `document.meta.notes` on every input. The drawer fills the editor on compact layouts, while element-specific fields remain in the Inspector panel.
 

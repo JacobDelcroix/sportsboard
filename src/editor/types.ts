@@ -119,6 +119,22 @@ export interface EditorMessages extends ViewerMessages {
   actionSomeone: string;
   coach: string;
   defenderShort: string;
+  attackerShort: string;
+  connectorNeedsSelection: string;
+  waypointAddedHere: string;
+  waypointRemoved: string;
+  clearBoardConfirm: string;
+  noSelection: string;
+  duplicate: string;
+  duplicated: string;
+  unsavedChanges: string;
+  shortcutNudge: string;
+  shortcutSave: string;
+  helpGesturesTitle: string;
+  gestureSelect: string;
+  gestureZoom: string;
+  gestureCurve: string;
+  gestureInspector: string;
   selectionRequired: string;
   elementDeleted: string;
   actionUndone: string;
@@ -196,6 +212,16 @@ export interface SportsBoardEditorOptions {
   /** Overrides the English UI messages. Values may contain {label} or {count}. */
   messages?: Partial<EditorMessages>;
   onSave?(document: BoardDocument): void;
+  /**
+   * Asks before the page is left with changes made since the last save. Defaults to true
+   * when the Save button is shown, false when the application saves on its own (showSave: false).
+   */
+  warnOnUnsavedChanges?: boolean;
+}
+
+export interface EditorDirtyDetail {
+  /** True when the editor holds changes made since the last save. */
+  dirty: boolean;
 }
 
 export interface EditorSaveDetail {

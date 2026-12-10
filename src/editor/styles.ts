@@ -24,7 +24,11 @@ export const EDITOR_STYLES = `
 .sb-editor__help-button { border:1px solid #334155; }
 .sb-editor__save { min-height:36px; display:inline-flex; align-items:center; gap:8px; border:1px solid #60a5fa; border-radius:10px; background:var(--sb-accent); color:#fff; padding:7px 14px; font-size:12px; font-weight:800; box-shadow:0 7px 20px rgba(37,99,235,.34); transition:.16s ease; }
 .sb-editor__save:hover { background:#1d4ed8; transform:translateY(-1px); }
+.sb-editor__save { position:relative; }
 .sb-editor__save svg { width:17px; height:17px; }
+.sb-editor__dirty-dot { position:absolute; top:-4px; right:-4px; width:11px; height:11px; display:none; border:2px solid #0f172a; border-radius:50%; background:#fbbf24; }
+.sb-editor[data-dirty] .sb-editor__dirty-dot { display:block; }
+.sb-editor__live { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .sb-editor__preview-button { min-height:36px; display:inline-flex; white-space:nowrap; align-items:center; gap:7px; border:1px solid #f97316; border-radius:10px; background:#f97316; padding:6px 12px; color:#fff; font-size:11px; font-weight:800; box-shadow:0 7px 20px rgba(249,115,22,.3); transition:.16s ease; }
 .sb-editor__preview-button:hover { background:#ea580c; }
 .sb-editor__preview-button svg { width:15px; height:15px; }
@@ -100,7 +104,7 @@ export const EDITOR_STYLES = `
 .sb-editor__tool[data-group="defenders"] .sb-editor__tool-icon::before { right:15px; transform:rotate(-18deg); }
 .sb-editor__tool[data-group="defenders"] .sb-editor__tool-icon::after { left:15px; transform:rotate(18deg); }
 .sb-editor__tool[data-group="attackers"] .sb-editor__tool-label, .sb-editor__tool[data-group="defenders"] .sb-editor__tool-label, .sb-editor__tool[data-group="players"] .sb-editor__tool-label { display:none; }
-.sb-editor__tool[data-group="objects"] .sb-editor__tool-label, .sb-editor__tool[data-group="equipment"] .sb-editor__tool-label, .sb-editor__tool[data-group="annotations"] .sb-editor__tool-label, .sb-editor__tool[data-group="generic-equipment"] .sb-editor__tool-label { max-width:100%; font-size:9px; }
+.sb-editor__tool[data-group="objects"] .sb-editor__tool-label, .sb-editor__tool[data-group="equipment"] .sb-editor__tool-label, .sb-editor__tool[data-group="annotations"] .sb-editor__tool-label, .sb-editor__tool[data-group="generic-equipment"] .sb-editor__tool-label { max-width:100%; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; font-size:9px; line-height:1.15; text-align:center; white-space:normal; overflow-wrap:anywhere; }
 .sb-editor__tool[data-element-type="basketball.ball"] .sb-editor__tool-icon { position:relative; width:23px; height:23px; min-width:23px; overflow:hidden; border:2px solid #431407; border-radius:50%; background:radial-gradient(circle at 30% 24%,#fed7aa 0 8%,#fb923c 28%,#f97316 62%,#9a3412 100%); box-shadow:0 2px 4px rgba(67,20,7,.28); }
 .sb-editor__tool[data-element-type="basketball.ball"] .sb-editor__tool-icon::before { content:""; position:absolute; inset:9px -2px auto; height:2px; border-radius:50%; background:#431407; transform:rotate(7deg); }
 .sb-editor__tool[data-element-type="basketball.ball"] .sb-editor__tool-icon::after { content:""; position:absolute; inset:-3px 6px; border-right:2px solid #431407; border-left:2px solid #431407; border-radius:50%; transform:rotate(12deg); }
@@ -121,6 +125,16 @@ export const EDITOR_STYLES = `
 .sb-editor__secondary-button { width:100%; min-height:42px; border:1px solid #bfdbfe; border-radius:9px; background:#eff6ff; padding:9px 11px; color:#1d4ed8; font-size:11px; font-weight:800; transition:.15s ease; }
 .sb-editor__secondary-button:hover { border-color:#60a5fa; background:#dbeafe; }
 .sb-editor__fields { display:grid; gap:10px; margin:0; padding:0; border:0; }
+.sb-editor__fields[hidden] { display:none; }
+.sb-editor__empty { margin:0; border:1px dashed #cbd5e1; border-radius:10px; padding:14px 12px; color:#64748b; font-size:11px; line-height:1.5; text-align:center; }
+.sb-editor__empty[hidden] { display:none; }
+.sb-editor__selection { display:flex; align-items:center; gap:8px; margin:-2px 0 12px; }
+.sb-editor__selection[hidden] { display:none; }
+.sb-editor__selection-name { min-width:0; flex:1; overflow:hidden; color:var(--sb-ink); font-size:14px; font-weight:800; text-overflow:ellipsis; white-space:nowrap; }
+.sb-editor__selection-tools { display:flex; gap:4px; }
+.sb-editor__selection-tools .sb-editor__icon-button { width:34px; height:34px; flex-basis:34px; border:1px solid #d7e0e9; background:#fff; color:#475569; }
+.sb-editor__selection-tools .sb-editor__icon-button:hover { background:#f1f5f9; color:#0f172a; }
+.sb-editor__selection-tools [data-action="delete-selection"]:hover { border-color:#fca5a5; background:#fef2f2; color:#b91c1c; }
 .sb-editor__fields:disabled { opacity:.42; }
 .sb-editor__field span { display:block; margin-bottom:5px; color:#64748b; font-size:10px; font-weight:800; }
 .sb-editor__field input, .sb-editor__field select, .sb-editor__field textarea { width:100%; min-height:40px; border:1px solid #d7e0e9; border-radius:9px; background:#fff; padding:9px 10px; color:var(--sb-ink); outline:none; }
@@ -174,6 +188,10 @@ export const EDITOR_STYLES = `
 .sb-editor__help dt b { color:#94a3b8; font-size:9px; }
 .sb-editor__help kbd { min-width:25px; min-height:25px; display:inline-grid; place-items:center; border:1px solid #cbd5e1; border-bottom-width:2px; border-radius:6px; background:#f8fafc; padding:3px 6px; color:#334155; font:800 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace; }
 .sb-editor__help dd { margin:0; color:#475569; font-size:11px; text-align:right; }
+.sb-editor__help [hidden] { display:none; }
+/* A finger has no shortcuts: touch screens get the gestures instead. */
+@media (pointer:fine) { .sb-editor__help-gestures { display:none; } }
+@media (pointer:coarse) { .sb-editor__help-shortcuts { display:none; } }
 
 @container (max-width:1024px) {
   .sb-editor__toolbar { gap:8px; padding:9px 10px; }
@@ -195,7 +213,9 @@ export const EDITOR_STYLES = `
   .sb-editor__mobile-nav button.is-active { background:#dbeafe; color:#1d4ed8; }
   .sb-editor__mobile-nav button i { position:absolute; top:7px; right:calc(50% - 30px); width:7px; height:7px; display:none; border:2px solid #fff; border-radius:50%; background:#2563eb; }
   .sb-editor[data-has-selection="true"] .sb-editor__mobile-nav [data-panel="inspector"] i { display:block; }
-  .sb-editor__toast { top:72px; }
+  /* Above the panel tabs, where it covers neither the step title nor the court's top. */
+  .sb-editor__toast { top:auto; bottom:78px; }
+  .sb-editor__selection-tools .sb-editor__icon-button { width:42px; height:42px; flex-basis:42px; }
 }
 
 @container (max-width:680px) {
@@ -213,7 +233,7 @@ export const EDITOR_STYLES = `
   .sb-editor__help { width:calc(100% - 16px); max-height:calc(100% - 16px); border-radius:16px; }
   .sb-editor__help-card { padding:18px 15px; border-radius:16px; }
   .sb-editor__help-grid { grid-template-columns:1fr; gap:22px; }
-  .sb-editor__help-grid > section:nth-child(2) { order:1; }
+  .sb-editor__help-shortcuts, .sb-editor__help-gestures { order:1; }
   .sb-editor__help-animate { padding-top:0; border-top:0; }
   .sb-editor__help h2 { font-size:21px; }
   .sb-editor__notes-drawer { width:100%; border-left:0; }

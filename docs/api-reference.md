@@ -36,6 +36,7 @@ Focused imports and imperative integrations are covered in [Alternative integrat
 | `locale` | `en`, `fr` | Selects built-in interface and sport wording |
 | `surface` | surface ID | Selects the empty document's initial surface |
 | `show-save` | boolean attribute | Shows or hides the built-in Save button |
+| `warn-unsaved` | boolean attribute | Asks before the page is left with unsaved changes. Defaults to on when the Save button is shown, off with `show-save="false"` (the application then saves on its own) |
 | `data` | JSON string | Supplies a document when an attribute is appropriate; removing it remounts the default/fallback document |
 | `options` | JSON object | Supplies serializable options from markup |
 | `name` | string | Submits current JSON as a native form field |
@@ -64,11 +65,16 @@ editor.options = {
   ],
   onSave(document) {
     console.log(document);
-  }
+  },
+  warnOnUnsavedChanges: true
 };
 ```
 
-Markup attributes take precedence over matching property options. The element remounts when structural options such as sport, locale, or surface change.
+Markup attributes take precedence over matching property options. The element remounts when structural options such as sport, locale, or surface change; the step shown and its undo history survive the remount, and moving the element elsewhere in the page keeps the editor as it is.
+
+### Unsaved changes
+
+The editor knows whether it holds changes made since it was loaded or last saved. `isDirty()` reads it, `setDirty(false)` marks the content as stored (for example once your request succeeded) and `setDirty(true)` marks it as unsaved again (when storing failed). Pressing Save, or ⌘/Ctrl + S, marks it saved. The `dirtychange` event reports each change, and a dot on the Save button shows it.
 
 ## `<sports-board-viewer>`
 
@@ -164,6 +170,7 @@ viewer.addEventListener('viewportchange', ({ detail }) => {
 | `change` | editor | `{ document, json, sequence?, step? }` (with a sequence, `json` holds the whole sequence) |
 | `stepchange` | editor | `{ step, count }` |
 | `save` | editor | `{ document, json }` |
+| `dirtychange` | editor | `{ dirty }` |
 | `status` | editor | `{ message, tone }` |
 | `viewportchange` | both | `{ zoom, pan }` |
 | `error` | both | `{ error }` |
@@ -307,7 +314,7 @@ Documents are validated against the active sport registry before loading. Unknow
 import { SportsBoard } from '@jacobdelcroix/sportsboard/core';
 ```
 
-`SportsBoard` is intended for custom interfaces and sport extensions. It exposes mutations (`add`, `update`, `remove`, `clear`), history (`undo`, `redo`), selection, surface changes, waypoint editing, permissions, zoom, pan, serialization, and image export. Pass `{ recordHistory: false }` as the third argument to `update()` when coalescing several live property inputs into one undo step. Position and rotation patches also enforce the `move` and `rotate` permissions respectively.
+`SportsBoard` is intended for custom interfaces and sport extensions. It exposes mutations (`add`, `update`, `remove`, `clear`), history (`undo`, `redo`), selection, surface changes, waypoint editing, permissions, zoom, pan, serialization, and image export. Pass `{ recordHistory: false }` as the third argument to `update()` when coalescing several live property inputs into one undo step. Position and rotation patches also enforce the `move` and `rotate` permissions respectively. `updateMany([{ id, patch }, …])` applies several updates as one undo step, one redraw and one `change` event; `canUndo()` and `canRedo()` say whether history has something to offer. Zoom is limited to `BOARD_ZOOM_LIMITS` (100 % to 400 %). A double-click or double-tap on a movement adds a curve point at the pointer and emits `waypointadd`; one on a curve point removes it and emits `waypointremove` (both with `{ elementId, waypointIndex }`).
 
 ## Localization catalogs
 

@@ -64,6 +64,12 @@ export interface BoardElementActivateDetail {
   elementId: string;
 }
 
+/** A curve point added to (or removed from) a movement by a gesture on the board. */
+export interface BoardWaypointDetail {
+  elementId: string;
+  waypointIndex: number;
+}
+
 export interface SnapOptions { grid?: number; elements?: boolean; threshold?: number }
 export interface BoardOptions {
   mode?: BoardMode;

@@ -1,6 +1,6 @@
 import { isSequenceDocument, type BoardDocument, type BoardImageOptions, type SequenceDocument } from '../core/index.js';
 import type { SportsBoardThumbnailOptions } from '../viewer/index.js';
-import { SportsBoardEditor, type EditorChangeDetail, type EditorStepChangeDetail } from '../editor/index.js';
+import { SportsBoardEditor, type EditorChangeDetail, type EditorDirtyDetail, type EditorStepChangeDetail } from '../editor/index.js';
 import { createBasketballEditor } from '../sports/basketball/editor.js';
 import type { BasketballMessages } from '../sports/basketball/i18n.js';
 import { createFootballEditor } from '../sports/football/editor.js';
@@ -26,7 +26,7 @@ import type {
   SportsBoardElementStepChangeDetail
 } from './types.js';
 
-const observedAttributes = ['sport', 'locale', 'surface', 'show-save', 'data', 'options', 'step'];
+const observedAttributes = ['sport', 'locale', 'surface', 'show-save', 'warn-unsaved', 'data', 'options', 'step'];
 type EditorData = BoardDocument | SequenceDocument | string;
 
 /** Complete editing interface for one built-in sport. */
@@ -39,6 +39,8 @@ export class SportsBoardEditorElement extends HTMLElementBase {
   private documentData?: EditorData;
   private internals?: ElementInternals;
   private mountQueued = false;
+  /** Set when new content replaces the edited one: a remount then starts a fresh undo history. */
+  private contentReplaced = false;
 
   constructor() {
     super();
@@ -50,12 +52,14 @@ export class SportsBoardEditorElement extends HTMLElementBase {
     upgradeProperty(this, 'options');
     upgradeProperty(this, 'data');
     upgradeProperty(this, 'value');
-    this.scheduleMount();
+    // Moved elsewhere in the page: the editor came along, with its undo history.
+    if (!this.instance) this.scheduleMount();
   }
 
   disconnectedCallback(): void {
     this.mountQueued = false;
-    this.destroy();
+    // A move is a disconnect then a connect in the same task: only a real removal destroys the editor.
+    queueMicrotask(() => { if (!this.isConnected) this.destroy(); });
   }
 
   attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
@@ -68,7 +72,7 @@ export class SportsBoardEditorElement extends HTMLElementBase {
       try {
         this.documentData = newValue ? parseJSON<BoardDocument | SequenceDocument>(newValue, 'data attribute') : undefined;
         if (this.documentData !== undefined && this.instance) this.load(this.documentData);
-        else this.scheduleMount();
+        else { this.contentReplaced = true; this.scheduleMount(); }
       } catch (value) { this.emitError(value); }
       return;
     }
@@ -89,7 +93,7 @@ export class SportsBoardEditorElement extends HTMLElementBase {
       messages: value.messages ? { ...value.messages } : undefined,
       colorPalette: value.colorPalette?.map(color => ({ ...color }))
     };
-    if (Object.hasOwn(this.elementOptions, 'data')) this.documentData = this.elementOptions.data;
+    if (Object.hasOwn(this.elementOptions, 'data')) { this.documentData = this.elementOptions.data; this.contentReplaced = true; }
     this.scheduleMount();
   }
 
@@ -102,10 +106,14 @@ export class SportsBoardEditorElement extends HTMLElementBase {
   set data(value: EditorData | undefined) {
     this.documentData = value === undefined ? undefined : clone(value);
     if (value !== undefined && this.instance) this.load(value);
-    else this.scheduleMount();
+    else { this.contentReplaced = true; this.scheduleMount(); }
   }
 
   get value(): string { return this.toJSON() ?? ''; }
+  /** True when the editor holds changes made since it was loaded or last saved. */
+  isDirty(): boolean { return this.instance?.isDirty() ?? false; }
+  /** Marks the content as saved (false) once the application stored it, or as unsaved (true) when storing failed. */
+  setDirty(dirty: boolean): void { this.instance?.setDirty(dirty); }
   set value(value: string) { this.load(value); }
 
   getDocument(): BoardDocument | undefined { return this.instance?.getDocument(); }
@@ -151,6 +159,10 @@ export class SportsBoardEditorElement extends HTMLElementBase {
       ? createFootballEditor(identity.locale, options.sportMessages as Partial<FootballMessages>)
       : createBasketballEditor(identity.locale, options.sportMessages as Partial<BasketballMessages>);
 
+    // A remount (new locale, court, save button…) keeps the step shown and its undo history.
+    const previous = this.instance && !this.contentReplaced
+      ? { step: this.instance.getActiveStep(), history: this.instance.getBoard().getHistory(), dirty: this.instance.isDirty() }
+      : undefined;
     this.instance?.destroy();
     this.instance = new SportsBoardEditor(this, {
       data,
@@ -162,8 +174,14 @@ export class SportsBoardEditorElement extends HTMLElementBase {
       saveLabel: options.saveLabel,
       colorPalette: options.colorPalette,
       onSave: options.onSave,
-      step: this.requestedStep(options.step)
+      warnOnUnsavedChanges: booleanAttribute(this, 'warn-unsaved') ?? options.warnOnUnsavedChanges,
+      step: previous?.step ?? this.requestedStep(options.step)
     });
+    this.contentReplaced = false;
+    if (previous) {
+      this.instance.setHistory(previous.history);
+      this.instance.setDirty(previous.dirty);
+    }
     this.documentData = this.data;
     this.bindInstance(this.instance);
     this.syncFormValue();
@@ -184,9 +202,12 @@ export class SportsBoardEditorElement extends HTMLElementBase {
     instance.addEventListener('change', event => {
       const { document, sequence, step } = (event as CustomEvent<EditorChangeDetail>).detail;
       this.documentData = sequence ?? document;
-      this.syncFormValue();
-      emit<SportsBoardElementChangeDetail>(this, 'change', { document, sequence, step, json: JSON.stringify(sequence ?? document) });
+      // One serialization per change, shared by the form value and the event.
+      const json = JSON.stringify(sequence ?? document);
+      this.internals?.setFormValue(json);
+      emit<SportsBoardElementChangeDetail>(this, 'change', { document, sequence, step, json });
     });
+    instance.addEventListener('dirtychange', event => emit<EditorDirtyDetail>(this, 'dirtychange', (event as CustomEvent<EditorDirtyDetail>).detail));
     instance.addEventListener('stepchange', event => {
       const detail = (event as CustomEvent<EditorStepChangeDetail>).detail;
       this.documentData = this.data;

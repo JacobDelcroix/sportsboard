@@ -6,14 +6,18 @@ import { CoreElements, isElementEndpoint, registerBuiltins } from './builtins.js
 import { detachElementReferences } from './references.js';
 import { MODE_PRESETS } from './types.js';
 import { validateBoardDocument } from './validation.js';
-import type { BoardChangeDetail, BoardDocument, BoardElement, BoardElementActivateDetail, BoardImageOptions, BoardMode, BoardModeDetail, BoardMutationOptions, BoardOptions, BoardPermissions, BoardUIState, BoardViewportDetail, ElementInput, Endpoint, PermissionOverrides, Point, RenderContext } from './types.js';
+import type { BoardChangeDetail, BoardDocument, BoardElement, BoardElementActivateDetail, BoardWaypointDetail, BoardImageOptions, BoardMode, BoardModeDetail, BoardMutationOptions, BoardOptions, BoardPermissions, BoardUIState, BoardViewportDetail, ElementInput, Endpoint, PermissionOverrides, Point, RenderContext } from './types.js';
 
 const clone = <T>(value: T): T => structuredClone(value);
 const id = (): string => globalThis.crypto?.randomUUID?.() ?? `sb-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const emptyDocument = (surface: string): BoardDocument => ({ schema: 'sportsboard', version: 1, surface: { type: surface }, elements: [] });
 const clampPoint = (point: Point): Point => ({ x: Math.max(0, Math.min(1, point.x)), y: Math.max(0, Math.min(1, point.y)) });
-const MIN_ZOOM = 1;
-const MAX_ZOOM = 2;
+/** How far the board can be zoomed, as a multiple of its fitted size. */
+export const BOARD_ZOOM_LIMITS = Object.freeze({ min: 1, max: 4 });
+const MIN_ZOOM = BOARD_ZOOM_LIMITS.min;
+const MAX_ZOOM = BOARD_ZOOM_LIMITS.max;
+/** Smallest radius, in board pixels, a finger can hit on a round element. */
+const TOUCH_HIT_RADIUS = 20;
 const usesCoarsePointer = (): boolean => globalThis.matchMedia?.('(pointer: coarse)').matches ?? false;
 const segmentDistance = (point: Point, from: Point, to: Point): number => {
   const dx = to.x - from.x;
@@ -61,6 +65,9 @@ export class SportsBoard extends EventTarget {
   private panning = false;
   private lastPanPointer?: Point;
   private pinch?: { distance: number; zoom: number; boardPoint: Point };
+  /** The document as it was when the current drag began, to put back if a pinch interrupts it. */
+  private dragSnapshot?: BoardDocument;
+  private dragCancelled = false;
 
   constructor(target: string | HTMLElement, options: BoardOptions = {}, registry?: Registry) {
     super();
@@ -73,13 +80,12 @@ export class SportsBoard extends EventTarget {
     this.overrides = options.permissions ?? {};
     this.permissions = this.resolvePermissions();
     this.registry = registry ?? registerBuiltins();
-    if (usesCoarsePointer()) this.transformer.setAttrs({ anchorSize: 16, rotateAnchorOffset: 28 });
     const parsed: unknown = typeof options.data === 'string' ? JSON.parse(options.data) : options.data;
     const initial: unknown = parsed ?? emptyDocument(options.surface ?? 'basketball.halfcourt');
     validateBoardDocument(initial, this.registry);
     this.document = clone(initial);
     this.stage = new Konva.Stage({ container: container as HTMLDivElement, width: options.width ?? (container.clientWidth || 800), height: options.height ?? (container.clientHeight || 600) });
-    if (this.interactive) this.stage.container().style.touchAction = 'none';
+    this.updateTouchAction();
     this.stage.add(this.backgroundLayer, this.annotationLayer, this.connectorLayer, this.contentLayer, this.uiLayer);
     this.uiLayer.add(this.connectorHandles, this.transformer);
     if (!this.interactive) {
@@ -102,6 +108,7 @@ export class SportsBoard extends EventTarget {
   setMode(mode: BoardMode, permissions: PermissionOverrides = this.overrides): void {
     this.mode = mode; this.overrides = { ...permissions }; this.permissions = this.resolvePermissions();
     if (!this.permissions.select) this.clearSelection();
+    this.updateTouchAction();
     this.render();
     this.dispatchEvent(new CustomEvent<BoardModeDetail>('modechange', { detail: { mode, permissions: this.getPermissions() as BoardPermissions } }));
   }
@@ -228,6 +235,27 @@ export class SportsBoard extends EventTarget {
     this.emitChange();
     return clone(next.elements[index]);
   }
+  /** Several updates as one change: one history entry, one redraw, one change event. */
+  updateMany(patches: ReadonlyArray<{ id: string; patch: Partial<Omit<BoardElement, 'id' | 'type'>> }>, options: BoardMutationOptions = {}): BoardElement[] {
+    if (!patches.length) return [];
+    this.require('editProperties');
+    const next = clone(this.document);
+    const indexes = patches.map(({ id: elementId, patch }) => {
+      if ('x' in patch || 'y' in patch) this.require('move');
+      if ('rotation' in patch) this.require('rotate');
+      const index = this.indexOf(elementId);
+      next.elements[index] = { ...next.elements[index], ...clone(patch) };
+      return index;
+    });
+    validateBoardDocument(next, this.registry);
+    if (options.recordHistory !== false) this.commit();
+    this.document = next;
+    this.render();
+    this.emitChange();
+    return indexes.map(index => clone(next.elements[index]));
+  }
+  canUndo(): boolean { return this.history.canUndo; }
+  canRedo(): boolean { return this.history.canRedo; }
   addWaypoint(elementId: string, point?: Point): BoardElement {
     this.require('editProperties');
     const element = this.document.elements[this.indexOf(elementId)];
@@ -326,7 +354,7 @@ export class SportsBoard extends EventTarget {
     this.stage.on('pointerdown', event => {
       const nativeEvent = event.evt as PointerEvent;
       if (nativeEvent.pointerType === 'touch') return;
-      if (nativeEvent.button === 1 || this.mode === 'viewer' || (this.ui.zoom > MIN_ZOOM && event.target === this.stage)) {
+      if (nativeEvent.button === 1 || (this.ui.zoom > MIN_ZOOM && (this.mode === 'viewer' || event.target === this.stage))) {
         event.cancelBubble = true;
         nativeEvent.preventDefault();
         this.beginPan(this.stage.getPointerPosition());
@@ -339,6 +367,12 @@ export class SportsBoard extends EventTarget {
       if (nativeEvent.pointerType !== 'touch') this.movePan(this.stage.getPointerPosition());
     });
     this.stage.on('pointerup pointercancel pointerleave', () => this.endPan());
+    // A finger has no pointerdown here (pinch and pan own touches): a tap on empty grass deselects.
+    this.stage.on('tap', event => {
+      if (event.target === this.stage && this.mode !== 'viewer' && this.permissions.select) this.clearSelection();
+    });
+    // A long press must not open the browser's image menu over the board.
+    this.stage.on('contextmenu', event => { if (this.mode !== 'viewer') event.evt.preventDefault(); });
     this.stage.on('touchstart', event => this.handleTouchStart(event.evt as TouchEvent, event.target));
     this.stage.on('touchmove', event => this.handleTouchMove(event.evt as TouchEvent));
     this.stage.on('touchend touchcancel', event => this.handleTouchEnd(event.evt as TouchEvent));
@@ -391,10 +425,11 @@ export class SportsBoard extends EventTarget {
         node.on('pointerdown', event => { if (this.mode === 'viewer') return; event.cancelBubble = true; if (this.permissions.select) this.select(element.id); });
         node.on('dblclick dbltap', event => { event.cancelBubble = true; this.activateElement(element.id); });
         let beforeDrag: BoardDocument | undefined;
-        node.on('dragstart', () => { beforeDrag = clone(this.document); this.magnetCandidateById.delete(element.id); });
+        node.on('dragstart', () => { beforeDrag = this.beginDrag(); this.magnetCandidateById.delete(element.id); });
         node.on('dragmove', () => { this.applySnap(node); this.applyMagnet(node, element); this.scheduleConnectorRender(element.id); });
         node.on('dragend', () => {
-          if (!this.permissions.move) return;
+          if (this.restoreCancelledDrag() || !this.permissions.move) return;
+          this.dragSnapshot = undefined;
           if (beforeDrag) this.history.push(beforeDrag);
           const current = this.document.elements[this.indexOf(element.id)];
           const absolute = this.viewportToBoard(node.absolutePosition());
@@ -439,6 +474,7 @@ export class SportsBoard extends EventTarget {
       // Capture the element's own geometry before attached elements become
       // children of its Konva group.
       this.connectionRectById.set(element.id, node.getClientRect({ skipTransform: true, skipShadow: true, skipStroke: true }));
+      if (this.interactive && definition.layer !== 'background' && usesCoarsePointer()) this.widenTouchTarget(node);
       if (definition.transformable === false) renderedNode.moveToBottom();
     }
     this.mountAttachments(width, height);
@@ -505,7 +541,11 @@ export class SportsBoard extends EventTarget {
       node.setAttrs({ id: element.id, name: 'sportsboard-element', draggable: false });
       if (this.interactive) {
         node.on('pointerdown', event => { if (this.mode === 'viewer') return; event.cancelBubble = true; if (this.permissions.select) this.select(element.id); });
-        node.on('dblclick dbltap', event => { event.cancelBubble = true; this.activateElement(element.id); });
+        node.on('dblclick dbltap', event => {
+          event.cancelBubble = true;
+          if (event.target.findAncestor('.sportsboard-beat-badge', true)) return;
+          this.addWaypointAtPointer(element.id);
+        });
         node.on('click tap', event => {
           if (this.mode === 'viewer' || !event.target.findAncestor('.sportsboard-beat-badge', true)) return;
           this.dispatchEvent(new CustomEvent<BoardElementActivateDetail>('beatbadgeactivate', { detail: { elementId: element.id } }));
@@ -612,11 +652,11 @@ export class SportsBoard extends EventTarget {
         endpointKey: key,
         x: position.x * this.stage.width(),
         y: position.y * this.stage.height(),
-        radius: coarsePointer ? 11 : 9,
+        radius: coarsePointer ? 13 : 9,
         fill: isElementEndpoint(endpoint) ? '#10b981' : '#2563eb',
         stroke: '#ffffff',
         strokeWidth: 3,
-        hitStrokeWidth: coarsePointer ? 24 : 14,
+        hitStrokeWidth: coarsePointer ? 30 : 14,
         shadowColor: '#0f172a',
         shadowBlur: 5,
         shadowOpacity: .24,
@@ -627,7 +667,7 @@ export class SportsBoard extends EventTarget {
       handle.on('pointerdown', event => { event.cancelBubble = true; });
       handle.on('mouseenter', () => { this.stage.container().style.cursor = 'grab'; });
       handle.on('mouseleave', () => { this.stage.container().style.cursor = ''; });
-      handle.on('dragstart', () => { beforeDrag = clone(this.document); this.stage.container().style.cursor = 'grabbing'; });
+      handle.on('dragstart', () => { beforeDrag = this.beginDrag(); this.stage.container().style.cursor = 'grabbing'; });
       handle.on('dragmove', () => {
         const current = this.elementById.get(element.id);
         if (!current) return;
@@ -642,6 +682,8 @@ export class SportsBoard extends EventTarget {
       });
       handle.on('dragend', () => {
         this.stage.container().style.cursor = 'grab';
+        if (this.restoreCancelledDrag()) return;
+        this.dragSnapshot = undefined;
         if (beforeDrag) this.history.push(beforeDrag);
         this.render(); this.select(element.id); this.emitChange();
       });
@@ -656,11 +698,11 @@ export class SportsBoard extends EventTarget {
         waypointIndex: index,
         x: waypoint.x * this.stage.width(),
         y: waypoint.y * this.stage.height(),
-        radius: coarsePointer ? 10 : 8,
+        radius: coarsePointer ? 12 : 8,
         fill: '#ffffff',
         stroke: '#2563eb',
         strokeWidth: 3,
-        hitStrokeWidth: coarsePointer ? 22 : 12,
+        hitStrokeWidth: coarsePointer ? 28 : 12,
         shadowColor: '#0f172a',
         shadowBlur: 5,
         shadowOpacity: .22,
@@ -670,7 +712,7 @@ export class SportsBoard extends EventTarget {
       handle.on('pointerdown', event => { event.cancelBubble = true; });
       handle.on('mouseenter', () => { this.stage.container().style.cursor = 'grab'; });
       handle.on('mouseleave', () => { this.stage.container().style.cursor = ''; });
-      handle.on('dragstart', () => { beforeDrag = clone(this.document); this.stage.container().style.cursor = 'grabbing'; });
+      handle.on('dragstart', () => { beforeDrag = this.beginDrag(); this.stage.container().style.cursor = 'grabbing'; });
       handle.on('dragmove', () => {
         const current = this.elementById.get(element.id);
         if (!current?.waypoints?.[index]) return;
@@ -681,10 +723,16 @@ export class SportsBoard extends EventTarget {
       });
       handle.on('dragend', () => {
         this.stage.container().style.cursor = 'grab';
+        if (this.restoreCancelledDrag()) return;
+        this.dragSnapshot = undefined;
         if (beforeDrag) this.history.push(beforeDrag);
         this.render(); this.select(element.id); this.emitChange();
       });
-      handle.on('dblclick dbltap', event => { event.cancelBubble = true; this.removeWaypoint(element.id, index); });
+      handle.on('dblclick dbltap', event => {
+        event.cancelBubble = true;
+        this.removeWaypoint(element.id, index);
+        this.dispatchEvent(new CustomEvent<BoardWaypointDetail>('waypointremove', { detail: { elementId: element.id, waypointIndex: index } }));
+      });
       this.connectorHandles.add(handle);
     });
   }
@@ -721,6 +769,9 @@ export class SportsBoard extends EventTarget {
     const definition = element ? this.registry.getElement(element.type) : undefined;
     const transformable = definition?.transformable !== false;
     const resize = definition?.resize;
+    // Read each time: a laptop with a touch screen switches between mouse and finger.
+    const coarsePointer = usesCoarsePointer();
+    this.transformer.setAttrs({ anchorSize: coarsePointer ? 22 : 10, rotateAnchorOffset: coarsePointer ? 34 : 50, padding: coarsePointer ? 6 : 0 });
     this.transformer.nodes(node && this.permissions.select && transformable ? [node] : []);
     this.transformer.resizeEnabled(Boolean(resize) && this.permissions.editProperties);
     this.transformer.enabledAnchors(resize ? ['top-left', 'top-center', 'top-right', 'middle-right', 'bottom-right', 'bottom-center', 'bottom-left', 'middle-left'] : []);
@@ -811,6 +862,7 @@ export class SportsBoard extends EventTarget {
     this.stage.scale({ x: this.ui.zoom, y: this.ui.zoom });
     this.stage.position(this.ui.pan);
     this.stage.batchDraw();
+    this.updateTouchAction();
     this.dispatchEvent(new CustomEvent<BoardViewportDetail>('viewportchange', { detail: { zoom: this.ui.zoom, pan: clone(this.ui.pan) } }));
   }
 
@@ -854,12 +906,15 @@ export class SportsBoard extends EventTarget {
   private handleTouchStart(event: TouchEvent, target: Konva.Node): void {
     if (event.touches.length >= 2) {
       event.preventDefault();
+      // The first finger may have grabbed a player: zooming must not move it.
+      this.cancelActiveDrag();
       const center = this.touchCenter(event.touches);
       this.pinch = { distance: this.touchDistance(event.touches), zoom: this.ui.zoom, boardPoint: this.viewportToBoard(center) };
       this.endPan();
       return;
     }
-    if (event.touches.length === 1 && (this.mode === 'viewer' || (this.ui.zoom > MIN_ZOOM && target === this.stage))) {
+    // At 100 % a viewer leaves one finger to the page, so it can scroll past the board.
+    if (event.touches.length === 1 && this.ui.zoom > MIN_ZOOM && (this.mode === 'viewer' || target === this.stage)) {
       event.preventDefault();
       this.beginPan(this.touchPoint(event.touches[0]));
     }
@@ -884,7 +939,63 @@ export class SportsBoard extends EventTarget {
     const wasPinching = Boolean(this.pinch);
     if (event.touches.length < 2) this.pinch = undefined;
     if (!event.touches.length) this.endPan();
-    else if (event.touches.length === 1 && (this.mode === 'viewer' || wasPinching)) this.beginPan(this.touchPoint(event.touches[0]));
+    else if (event.touches.length === 1 && wasPinching && this.ui.zoom > MIN_ZOOM) this.beginPan(this.touchPoint(event.touches[0]));
+  }
+
+  /** Editors own every touch; a viewer at 100 % lets the page scroll under one finger and keeps the pinch. */
+  private updateTouchAction(): void {
+    if (!this.interactive) return;
+    this.stage.container().style.touchAction = this.mode === 'viewer' && this.ui.zoom <= MIN_ZOOM ? 'pan-x pan-y' : 'none';
+  }
+
+  private beginDrag(): BoardDocument {
+    this.dragCancelled = false;
+    this.dragSnapshot = clone(this.document);
+    return this.dragSnapshot;
+  }
+
+  private cancelActiveDrag(): void {
+    const dragging = this.stage.find((node: Konva.Node) => node.isDragging());
+    if (!dragging.length) return;
+    this.dragCancelled = true;
+    dragging.forEach(node => node.stopDrag());
+  }
+
+  /** After a drag a pinch interrupted: puts the document back as it was and returns true. */
+  private restoreCancelledDrag(): boolean {
+    if (!this.dragCancelled) return false;
+    this.dragCancelled = false;
+    if (this.dragSnapshot) this.document = this.dragSnapshot;
+    this.dragSnapshot = undefined;
+    this.magnetCandidateById.clear();
+    this.render();
+    return true;
+  }
+
+  /** Round elements are small on a phone: their largest circle answers a finger in a wider radius. */
+  private widenTouchTarget(node: Konva.Node): void {
+    const circles = node instanceof Konva.Circle ? [node] : node instanceof Konva.Container ? node.find<Konva.Circle>('Circle') : [];
+    const largest = circles.reduce<Konva.Circle | undefined>((best, circle) => !best || circle.radius() > best.radius() ? circle : best, undefined);
+    if (!largest || largest.radius() >= TOUCH_HIT_RADIUS) return;
+    largest.hitFunc((context, shape) => {
+      context.beginPath();
+      context.arc(0, 0, TOUCH_HIT_RADIUS, 0, Math.PI * 2, false);
+      context.closePath();
+      context.fillShape(shape);
+    });
+    if (!largest.fill()) largest.fill('rgba(0,0,0,0)');
+  }
+
+  /** A double-click (or double-tap) on an arrow bends it where the pointer is. */
+  private addWaypointAtPointer(elementId: string): void {
+    if (this.mode === 'viewer' || !this.permissions.select || !this.permissions.editProperties) return;
+    const pointer = this.stage.getPointerPosition();
+    if (!pointer) return;
+    const board = this.viewportToBoard(pointer);
+    const point = clampPoint({ x: board.x / this.stage.width(), y: board.y / this.stage.height() });
+    const element = this.addWaypoint(elementId, point);
+    const waypointIndex = element.waypoints?.findIndex(waypoint => waypoint.x === point.x && waypoint.y === point.y) ?? -1;
+    this.dispatchEvent(new CustomEvent<BoardWaypointDetail>('waypointadd', { detail: { elementId, waypointIndex } }));
   }
 
   private withExportViewport<T>(exporter: () => T): T {

@@ -16,16 +16,16 @@ export interface SequenceHooks {
 const escape = (value: string): string => value.replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`);
 const ICON_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none"/></svg>';
 
-/** Who an element is, as a coach says it: "1", "D2", "Coach". */
+/** Who an element is, as a coach says it: "#1", "D2", "Coach". */
 export function elementName(element: BoardElement | undefined, messages: EditorMessages): string | undefined {
   if (!element) return undefined;
   const number = element.data?.number;
   if (/coach/.test(element.type)) return messages.coach;
   if (number === undefined || number === null || number === '') return undefined;
-  return /defender/.test(element.type) ? messages.defenderShort.replace('{number}', String(number)) : String(number);
+  return (/defender/.test(element.type) ? messages.defenderShort : messages.attackerShort ?? '{number}').replace('{number}', String(number));
 }
 
-/** One line describing a movement: "1 passe à 2". */
+/** One line describing a movement: "#1 passe à #2". */
 export function describeAction(action: Action, document: BoardDocument, messages: EditorMessages, role: ActionRole = {}): string {
   const byId = new Map(document.elements.map(element => [element.id, element]));
   const from = action.connector.from;

@@ -31,6 +31,8 @@ export interface SportsBoardEditorElementOptions extends Omit<SportsBoardElement
   messages?: Partial<EditorMessages>;
   colorPalette?: EditorColorOption[];
   onSave?(document: BoardDocument): void;
+  /** Asks before leaving the page with unsaved changes. The `warn-unsaved` attribute does the same. Defaults to true only when the Save button is shown. */
+  warnOnUnsavedChanges?: boolean;
 }
 
 export interface SportsBoardElementReadyDetail {
