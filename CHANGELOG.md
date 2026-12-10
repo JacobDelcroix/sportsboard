@@ -4,6 +4,12 @@ All notable changes to SportsBoard are documented in this file. The project foll
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-10
+
+### Fixed
+
+- A still arrow stays exactly as drawn while the step plays, even when its player glides to where the next step places them.
+
 ## [1.5.0] - 2026-12-10
 
 ### Added

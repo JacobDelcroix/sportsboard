@@ -8,6 +8,7 @@ import {
   isBall,
   isElementEndpoint,
   isPlaced,
+  isStill,
   lerp,
   MOVE_KINDS,
   NEAR,
@@ -238,6 +239,21 @@ export function buildTimeline(document: BoardDocument, options: TimelineOptions 
     return to ? nearestActor(to, at, elements, ratio, NEAR * 1.2, actorAt(action, at)) : undefined;
   }
 
+  const drawn = new Map<string, Point>();
+  for (const element of document.elements) if (isPlaced(element) && element.type !== 'core.connector') drawn.set(element.id, { x: element.x!, y: element.y! });
+  /** A still arrow stays as drawn: an end tied to a player who moves stays where the player stood. */
+  function pinned(connector: BoardElement, now: ReadonlyMap<string, Point>): BoardElement {
+    const pin = (endpoint: BoardElement['from']): BoardElement['from'] => {
+      if (!isElementEndpoint(endpoint)) return endpoint;
+      const start = drawn.get(endpoint.element);
+      const current = now.get(endpoint.element);
+      return start && current && (start.x !== current.x || start.y !== current.y) ? { x: start.x, y: start.y } : endpoint;
+    };
+    const from = pin(connector.from);
+    const to = pin(connector.to);
+    return from === connector.from && to === connector.to ? connector : { ...connector, from, to };
+  }
+
   function frameAt(time: number): BoardDocument {
     const t = clamp(time, 0, duration);
     const now = new Map<string, Point>();
@@ -272,6 +288,7 @@ export function buildTimeline(document: BoardDocument, options: TimelineOptions 
     for (const element of document.elements) {
       if (element.type === 'core.connector') {
         const window = windows.get(element.id);
+        if (!window && isStill(element)) { result.push(pinned(element, now)); continue; }
         if (!window || t < window.start) { result.push(element); continue; }
         if (t >= window.end) continue;
         const progress = easeInOut(clamp((t - window.start) / (window.end - window.start), 0, 1));

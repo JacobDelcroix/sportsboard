@@ -209,3 +209,19 @@ describe('still arrows (not animated)', () => {
     expect(find(timeline.frameAt(timeline.duration), 'p1')).toMatchObject({ x: .5, y: .8 });
   });
 });
+
+describe('still arrows while players glide to the next step', () => {
+  it('keeps a still arrow where it was drawn when its player moves', () => {
+    const first = doc(
+      attacker('p1', .3, .8, 1), attacker('p3', .7, .8, 3),
+      arrow('cut', 'run', { element: 'p1' }, { x: .3, y: .3 }),
+      { ...arrow('option', 'run', { element: 'p3' }, { x: .7, y: .3 }), data: { movement: 'run', animate: false } }
+    );
+    const next = doc(attacker('p1', .3, .3, 1), attacker('p3', .7, .3, 3));
+    const timeline = buildTimeline(first, { next });
+    const middle = timeline.frameAt(timeline.duration / 2);
+    expect(find(middle, 'p3')!.y).toBeLessThan(.8);
+    expect(find(middle, 'option')!.from).toEqual({ x: .7, y: .8 });
+    expect(find(timeline.frameAt(0), 'option')!.from).toEqual({ element: 'p3' });
+  });
+});
