@@ -87,7 +87,7 @@
   "beatOption": "Temps {beat}",
   "sequence": "Séquence",
   "sequenceHint": "Glissez une action vers un autre temps, ou utilisez ses flèches ↑/↓. Même temps : en même temps. Cliquez la pastille d’une flèche pour changer son temps.",
-  "sequenceEmpty": "Ajoutez des mouvements (course, dribble, passe, tir, écran) pour construire la séquence.",
+  "sequenceEmpty": "Ajoutez des mouvements ({movements}) pour construire la séquence.",
   "newBeat": "Nouveau temps",
   "newBeatHint": "Déposez une action ici, ou sélectionnez une flèche puis cliquez.",
   "autoOrder": "Réordonner automatiquement",

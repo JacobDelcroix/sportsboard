@@ -361,6 +361,8 @@ export class SportsBoardEditor extends EventTarget {
     try { this.adoptBeats(); } finally { this.quiet = false; }
     this.sequence = new SequencePanel(this.query<HTMLElement>('[data-section="sequence"]'), {
       messages: this.messages,
+      wording: { tool: movement => this.sport.connectors.find(tool => tool.id === movement), shortNames: this.sport.shortNames },
+      movementLabels: () => this.sport.connectors.filter(tool => tool.group === 'movements').map(tool => tool.label),
       document: () => this.board.getDocument(),
       ratio: () => this.surfaceRatio(),
       selectedId: () => this.selectedId,
@@ -507,7 +509,7 @@ export class SportsBoardEditor extends EventTarget {
     button.addEventListener('click', () => {
       try {
         if ('target' in tool) this.addConnector(tool);
-        else this.addElement(tool, this.freeSpot({ x: .5, y: .5 }), true);
+        else this.addElement(tool, this.freeSpot(this.landingFor(tool)), true);
         this.showMobilePanel('board');
         this.focusBoard();
       } catch (error) { this.setStatus((error as Error).message, 'error'); }
@@ -615,7 +617,7 @@ export class SportsBoardEditor extends EventTarget {
   }
 
   private addConnector(tool: EditorConnectorTool): void {
-    const center = this.freeSpot({ x: .5, y: .5 });
+    const center = this.freeSpot(this.landingFor(tool));
     const length = Math.max(.05, Math.min(.6, tool.defaultLength ?? .24));
     const preferred = tool.defaultDirection ?? { x: 0, y: -1 };
     const preferredLength = Math.hypot(preferred.x, preferred.y) || 1;
@@ -652,6 +654,11 @@ export class SportsBoardEditor extends EventTarget {
     this.adoptBeats(added.id);
     this.board.select(added.id);
     this.setStatus(this.message(source ? 'connectorAddedFromSelection' : 'connectorAddedAtCenter', { label: tool.label }), 'success');
+  }
+
+  /** Where the sport wants a tapped tool on the current court; the centre otherwise. */
+  private landingFor(tool: EditorElementTool | EditorConnectorTool): Point {
+    return this.sport.placement?.(tool, this.board.getDocument().surface.type) ?? { x: .5, y: .5 };
   }
 
   /** Near the given point, but never on top of an element already there. */
@@ -741,7 +748,9 @@ export class SportsBoardEditor extends EventTarget {
     this.updateBeatField(element);
     this.sequence?.render();
     const movementTypeField = this.query<HTMLElement>('[data-field="movement-type"]');
-    movementTypeField.hidden = !['run', 'dribble', 'pass'].includes(movement);
+    // Switching between run, dribble and pass only makes sense for a sport that has all three.
+    const convertible = ['run', 'dribble', 'pass'].every(id => this.sport.connectors.some(tool => tool.id === id));
+    movementTypeField.hidden = !convertible || !['run', 'dribble', 'pass'].includes(movement);
     if (!movementTypeField.hidden) movementTypeField.querySelector<HTMLSelectElement>('select')!.value = movement;
     const elementColor = String(element.style?.color ?? this.defaultColor(element));
     this.selectedColor = isColor(elementColor) ? elementColor : this.defaultColor(element);

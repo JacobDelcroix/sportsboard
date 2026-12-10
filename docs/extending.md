@@ -105,4 +105,15 @@ Set each connector tool's `target` to control its initial start:
 - `element`: requires a selected connectable element;
 - `either`: attaches to a valid selection or falls back to a free point.
 
+A sport can have movements the animation engine does not know, such as a volleyball « set ». Build them with the core `connector(from, to, style, movement, animation)` helper: `animation` names the movement it plays like (`run`, `dribble`, `pass`, `shot` or `screen`). Give the connector tool an `action` (and `actionTo`, when it ends on a player) so the Sequence panel words it in the sport's terms:
+
+```ts
+{ id: 'set', group: 'movements', label: 'Set', icon: '〰', target: 'either', action: '{actor} sets', actionTo: '{actor} sets {target}', create: (from, to) => connector(from, to, { line: 'wavy' }, 'set', 'pass') }
+```
+
+Two optional fields of an editor definition adapt it to a court:
+
+- `placement(tool, surface)` returns where a tapped tool should land (beside what is already there), when the centre is not a good place, as on a volleyball court whose centre is the net;
+- `shortNames` (`{ attacker: 'A{number}', defender: 'B{number}' }`) renames players in the Sequence panel.
+
 For localized sport modules, expose `createSportEditor(locale, overrides)` and `createSportViewer(locale, overrides)` factories backed by JSON catalogs. Keep English as the default and merge application overrides after the selected catalog.
