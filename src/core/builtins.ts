@@ -412,5 +412,9 @@ export type EndpointInput = BoardElement | string | Endpoint;
 
 export const toEndpoint = (value: EndpointInput): Endpoint => typeof value === 'string' ? { element: value } : 'id' in value ? { element: value.id } : value;
 
-/** Builds a core.connector element input for a named movement between two endpoints. */
-export const connector = (from: EndpointInput, to: EndpointInput, style: Record<string, unknown>, movement: string): ElementInput => ({ type: 'core.connector', from: toEndpoint(from), to: toEndpoint(to), style, data: { movement } });
+/**
+ * Builds a core.connector element input for a named movement between two endpoints.
+ * A movement the animation engine does not know (a volleyball « set ») names, as
+ * `animation`, the one it plays like: run, dribble, pass, shot or screen.
+ */
+export const connector = (from: EndpointInput, to: EndpointInput, style: Record<string, unknown>, movement: string, animation?: string): ElementInput => ({ type: 'core.connector', from: toEndpoint(from), to: toEndpoint(to), style, data: animation ? { movement, animation } : { movement } });

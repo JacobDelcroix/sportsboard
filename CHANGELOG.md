@@ -6,7 +6,14 @@ All notable changes to SportsBoard are documented in this file. The project foll
 
 ### Added
 
-- Volleyball is now a built-in sport with half-court and full-court surfaces, six numbered attackers and defenders per side, a coach, a snapping volleyball, a training cone, and run, pass, set, spike, and block movements.
+- Volleyball is now a built-in sport with half-court and full-court surfaces, six numbered players per team (team A and team B), a coach, a snapping volleyball, a training cone, and run, serve, pass, set, spike, and block movements.
+- A sport's own movements play like the engine movement they name as `animation` (a volleyball set plays like a pass, a block like a screen) and are worded in the Sequence panel by their tool's `action` / `actionTo`. Editor definitions can also say where a tapped tool lands (`placement`) and how players are shortened (`shortNames`).
+
+### Changed
+
+- The Sequence panel's empty hint lists the current sport's movements (`sequenceEmpty` takes `{movements}`).
+- Six numbered players stay on one row of the palette, and long movement names wrap instead of being cut.
+- The run / dribble / pass switch in the inspector only shows for sports that have all three.
 
 ## [1.4.1] - 2026-12-10
 

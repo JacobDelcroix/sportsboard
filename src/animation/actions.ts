@@ -29,6 +29,9 @@ export const movementOf = (element: BoardElement): MovementKind | undefined => {
   if (element.type !== CoreElements.connector) return undefined;
   const movement = element.data?.movement;
   if (typeof movement === 'string' && (KINDS as readonly string[]).includes(movement)) return movement as MovementKind;
+  // A sport's own movement (a volleyball « set ») says which one it plays like.
+  const animation = element.data?.animation;
+  if (typeof animation === 'string' && (KINDS as readonly string[]).includes(animation)) return animation as MovementKind;
   return LINE_KINDS[String(element.style?.line ?? '')];
 };
 

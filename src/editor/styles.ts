@@ -88,6 +88,8 @@ export const EDITOR_STYLES = `
 .sb-editor__group[data-group="annotations"] .sb-editor__tool-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .sb-editor__group[data-group="annotations"] .sb-editor__tool-grid .sb-editor__tool { aspect-ratio:auto; min-height:46px; }
 .sb-editor__tool-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; }
+/* Six numbered players (volleyball) stay on one row instead of leaving the sixth alone. */
+.sb-editor__tool-grid:has(> .sb-editor__tool:nth-child(6):last-child) { grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px; }
 .sb-editor__tool { min-width:0; min-height:38px; touch-action:manipulation; border:1px solid #d7e0e9; border-radius:9px; background:#fff; color:#475569; box-shadow:0 1px 2px rgba(15,23,42,.04); transition:.16s ease; }
 .sb-editor__tool:hover { z-index:1; border-color:#93c5fd; color:#1d4ed8; box-shadow:0 5px 13px rgba(37,99,235,.1); transform:translateY(-1px); }
 .sb-editor__tool:active { transform:scale(.97); }
@@ -95,7 +97,10 @@ export const EDITOR_STYLES = `
 .sb-editor__tool[draggable="true"]:active { cursor:grabbing; }
 .sb-editor__tool.is-dragging { opacity:.48; transform:scale(.95); }
 .sb-editor__tool-grid .sb-editor__tool { min-height:30px; aspect-ratio:1; display:grid; place-items:center; padding:2px; }
-.sb-editor__tool-list .sb-editor__tool { min-height:32px; display:flex; align-items:center; gap:5px; width:100%; padding:4px 7px; text-align:left; }
+.sb-editor__tool-list .sb-editor__tool { min-height:32px; display:flex; align-items:center; gap:4px; width:100%; padding:4px 6px; text-align:left; }
+/* Long movement names (« Réception », « Screen pass ») wrap instead of being cut. */
+.sb-editor__tool-list .sb-editor__tool-icon { min-width:17px; }
+.sb-editor__tool-list .sb-editor__tool-label { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-height:1.15; white-space:normal; }
 .sb-editor__tool-icon { display:grid; place-items:center; min-width:23px; color:var(--sb-accent); font-size:16px; font-weight:900; }
 .sb-editor__tool-label { overflow:hidden; font-size:11px; font-weight:750; text-overflow:ellipsis; white-space:nowrap; }
 .sb-editor__tool[data-group="attackers"] .sb-editor__tool-icon, .sb-editor__tool[data-group="players"] .sb-editor__tool-icon { width:24px; height:24px; min-width:24px; border-radius:50%; background:var(--sb-accent); color:#fff; font-size:10px; box-shadow:inset 0 0 0 2px rgba(255,255,255,.86),0 2px 6px rgba(37,99,235,.25); }
@@ -208,6 +213,7 @@ export const EDITOR_STYLES = `
   .sb-editor__tool-grid { grid-template-columns:repeat(auto-fill,minmax(44px,50px)); gap:10px; }
   .sb-editor__group[data-group="objects"] .sb-editor__tool-grid, .sb-editor__group[data-group="equipment"] .sb-editor__tool-grid, .sb-editor__group[data-group="annotations"] .sb-editor__tool-grid, .sb-editor__group[data-group="generic-equipment"] .sb-editor__tool-grid { grid-template-columns:repeat(auto-fill,minmax(58px,66px)); }
   .sb-editor__tool-list { grid-template-columns:repeat(auto-fill,minmax(145px,190px)); gap:8px; }
+  .sb-editor__tool-grid:has(> .sb-editor__tool:nth-child(6):last-child) { grid-template-columns:repeat(6,minmax(40px,50px)); gap:8px; }
   .sb-editor__tool-grid .sb-editor__tool { min-height:48px; aspect-ratio:auto; }
   .sb-editor__tool-list .sb-editor__tool { min-height:44px; }
   .sb-editor__tool[data-group="objects"] .sb-editor__tool-label, .sb-editor__tool[data-group="equipment"] .sb-editor__tool-label { font-size:11px; }

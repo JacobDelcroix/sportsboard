@@ -33,6 +33,10 @@ export interface EditorConnectorTool {
   target: 'element' | 'point' | 'either';
   defaultLength?: number;
   defaultDirection?: Point;
+  /** How the « Sequence » panel words this movement: "{actor} sets". Defaults to the animation it plays like. */
+  action?: string;
+  /** Same, when it ends on a player: "{actor} sets to {target}". */
+  actionTo?: string;
   create(from: Endpoint, target: Endpoint): ElementInput;
 }
 
@@ -41,6 +45,14 @@ export interface EditorSportDefinition extends ViewerSportDefinition {
   groups: EditorToolGroup[];
   elements: EditorElementTool[];
   connectors: EditorConnectorTool[];
+  /**
+   * Where a tool lands when tapped instead of dropped, on the given surface: near this
+   * point, beside what is already there. Defaults to the centre, which suits courts whose
+   * centre is open but not a volleyball court, where it is the net.
+   */
+  placement?(tool: EditorElementTool | EditorConnectorTool, surface: string): Point | undefined;
+  /** Short player names in the « Sequence » panel, such as "A{number}"; the editor's attacker and defender names otherwise. */
+  shortNames?: { attacker?: string; defender?: string };
 }
 
 export interface EditorMessages extends ViewerMessages {

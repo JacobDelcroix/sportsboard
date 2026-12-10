@@ -15,6 +15,17 @@ const numbered = (kind: 'attacker' | 'defender', number: number, messages: Volle
   create: (point: Point) => ({ type: Volleyball.elements[kind], ...point, data: { number } })
 });
 
+/**
+ * Where a tapped tool lands. The centre of a volleyball court is the net, so team A
+ * starts on its own side (left on the full court, below the net on the half court),
+ * team B across the net and the coach by the side line.
+ */
+export function volleyballPlacement(toolId: string, surface: string): Point {
+  const team = toolId.startsWith('defender-') ? 'b' : toolId.startsWith('attacker-') ? 'a' : toolId === 'coach' ? 'coach' : 'a';
+  if (surface === Volleyball.surfaces.fullCourt) return { a: { x: .3, y: .5 }, b: { x: .7, y: .5 }, coach: { x: .3, y: .92 } }[team];
+  return { a: { x: .5, y: .55 }, b: { x: .5, y: .1 }, coach: { x: .1, y: .92 } }[team];
+}
+
 /** Creates a complete localized volleyball editor configuration. */
 export function createVolleyballEditor(locale: SportsBoardLocale = 'en', overrides: Partial<VolleyballMessages> = {}): EditorSportDefinition {
   const messages = resolveVolleyballMessages(locale, overrides);
@@ -34,12 +45,15 @@ export function createVolleyballEditor(locale: SportsBoardLocale = 'en', overrid
       { id: 'cone', type: Volleyball.elements.cone, group: 'equipment', label: messages.cone, icon: '△', description: messages.coneDescription, create: point => ({ type: Volleyball.elements.cone, ...point }) }
     ],
     connectors: [
-      { id: 'run', group: 'movements', label: messages.run, icon: '→', description: messages.runDescription, target: 'either', create: (from, target) => Volleyball.run(from, target) },
-      { id: 'pass', group: 'movements', label: messages.pass, icon: '⇢', description: messages.passDescription, target: 'either', create: (from, target) => Volleyball.pass(from, target) },
-      { id: 'set', group: 'movements', label: messages.set, icon: '〰', description: messages.setDescription, target: 'either', create: (from, target) => Volleyball.set(from, target) },
-      { id: 'spike', group: 'movements', label: messages.spike, icon: '⊕', description: messages.spikeDescription, target: 'either', create: (from, target) => Volleyball.spike(from, target) },
-      { id: 'block', group: 'movements', label: messages.block, icon: '⊣', description: messages.blockDescription, target: 'either', create: (from, target) => Volleyball.block(from, target) }
-    ]
+      { id: 'run', group: 'movements', label: messages.run, icon: '→', description: messages.runDescription, target: 'either', action: messages.runAction, create: (from, target) => Volleyball.run(from, target) },
+      { id: 'serve', group: 'movements', label: messages.serve, icon: '↗', description: messages.serveDescription, target: 'either', action: messages.serveAction, actionTo: messages.serveActionTo, create: (from, target) => Volleyball.serve(from, target) },
+      { id: 'pass', group: 'movements', label: messages.pass, icon: '⇢', description: messages.passDescription, target: 'either', action: messages.passAction, actionTo: messages.passActionTo, create: (from, target) => Volleyball.pass(from, target) },
+      { id: 'set', group: 'movements', label: messages.set, icon: '〰', description: messages.setDescription, target: 'either', action: messages.setAction, actionTo: messages.setActionTo, create: (from, target) => Volleyball.set(from, target) },
+      { id: 'spike', group: 'movements', label: messages.spike, icon: '⊕', description: messages.spikeDescription, target: 'either', action: messages.spikeAction, create: (from, target) => Volleyball.spike(from, target) },
+      { id: 'block', group: 'movements', label: messages.block, icon: '⊣', description: messages.blockDescription, target: 'either', action: messages.blockAction, create: (from, target) => Volleyball.block(from, target) }
+    ],
+    placement: (tool, surface) => volleyballPlacement(tool.id, surface),
+    shortNames: { attacker: messages.attackerShort, defender: messages.defenderShort }
   };
 }
 

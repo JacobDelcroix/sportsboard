@@ -1,13 +1,15 @@
 {
   "sport": "Volleyball", "halfCourt": "Half court", "fullCourt": "Full court",
-  "attackers": "Attackers", "defenders": "Defenders", "equipment": "Equipment", "movements": "Movements",
-  "attackerDescription": "Attacker number {number}", "defenderDescription": "Defender number {number}",
-  "ball": "Ball", "ballDescription": "Volleyball that snaps to a selected player or coach",
-  "coach": "Coach", "coachDescription": "Coach identified by a C",
-  "cone": "Cone", "coneDescription": "Training cone",
-  "run": "Run", "runDescription": "Free or element-attached run",
-  "pass": "Pass", "passDescription": "Free or element-attached pass",
-  "set": "Set", "setDescription": "Free or element-attached set",
-  "spike": "Spike", "spikeDescription": "Free or element-attached spike",
-  "block": "Block", "blockDescription": "Free or element-attached block"
+  "attackers": "Team A", "defenders": "Team B", "equipment": "Equipment",
+  "movements": "Movements", "attackerDescription": "Team A player {number}", "defenderDescription": "Team B player {number}",
+  "attackerShort": "A{number}", "defenderShort": "B{number}", "ball": "Ball",
+  "ballDescription": "Volleyball that snaps to a selected player or coach", "coach": "Coach", "coachDescription": "Coach identified by a C",
+  "cone": "Cone", "coneDescription": "Training cone", "run": "Run",
+  "runDescription": "Free or element-attached run", "runAction": "{actor} runs", "serve": "Serve",
+  "serveDescription": "Serve from behind the end line", "serveAction": "{actor} serves", "serveActionTo": "{actor} serves to {target}",
+  "pass": "Pass", "passDescription": "Reception or dig to a teammate", "passAction": "{actor} passes",
+  "passActionTo": "{actor} passes to {target}", "set": "Set", "setDescription": "Set for a hitter",
+  "setAction": "{actor} sets", "setActionTo": "{actor} sets {target}", "spike": "Spike",
+  "spikeDescription": "Attack hit over the net", "spikeAction": "{actor} spikes", "block": "Block",
+  "blockDescription": "Blocker moving along the net", "blockAction": "{actor} blocks"
 }

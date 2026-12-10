@@ -1,13 +1,15 @@
 {
   "sport": "Volleyball", "halfCourt": "Demi-terrain", "fullCourt": "Terrain complet",
-  "attackers": "Attaquants", "defenders": "Défenseurs", "equipment": "Matériel", "movements": "Mouvements",
-  "attackerDescription": "Attaquant numéro {number}", "defenderDescription": "Défenseur numéro {number}",
-  "ball": "Ballon", "ballDescription": "Ballon qui s’aimante au joueur ou coach sélectionné",
-  "coach": "Coach", "coachDescription": "Coach identifié par un C",
-  "cone": "Plot", "coneDescription": "Plot d’entraînement",
-  "run": "Course", "runDescription": "Course libre ou attachée à des éléments",
-  "pass": "Passe", "passDescription": "Passe libre ou attachée à des éléments",
-  "set": "Passe haute", "setDescription": "Passe haute libre ou attachée à des éléments",
-  "spike": "Attaque", "spikeDescription": "Attaque libre ou attachée à des éléments",
-  "block": "Contre", "blockDescription": "Contre libre ou attaché à des éléments"
+  "attackers": "Équipe A", "defenders": "Équipe B", "equipment": "Matériel",
+  "movements": "Mouvements", "attackerDescription": "Joueur {number} de l’équipe A", "defenderDescription": "Joueur {number} de l’équipe B",
+  "attackerShort": "A{number}", "defenderShort": "B{number}", "ball": "Ballon",
+  "ballDescription": "Ballon qui s’aimante au joueur ou coach sélectionné", "coach": "Coach", "coachDescription": "Coach identifié par un C",
+  "cone": "Plot", "coneDescription": "Plot d’entraînement", "run": "Course",
+  "runDescription": "Course libre ou attachée à des éléments", "runAction": "{actor} court", "serve": "Service",
+  "serveDescription": "Service depuis l’arrière de la ligne de fond", "serveAction": "{actor} sert", "serveActionTo": "{actor} sert sur {target}",
+  "pass": "Réception", "passDescription": "Réception ou défense vers un partenaire", "passAction": "{actor} réceptionne",
+  "passActionTo": "{actor} réceptionne vers {target}", "set": "Passe", "setDescription": "Passe pour un attaquant",
+  "setAction": "{actor} fait la passe", "setActionTo": "{actor} passe à {target}", "spike": "Attaque",
+  "spikeDescription": "Frappe d’attaque par-dessus le filet", "spikeAction": "{actor} attaque", "block": "Contre",
+  "blockDescription": "Contreur qui se déplace le long du filet", "blockAction": "{actor} contre"
 }

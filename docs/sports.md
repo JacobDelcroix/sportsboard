@@ -121,19 +121,26 @@ The playable areas use the proportions and main markings of an 18 × 9 metre cou
 
 Available editor elements:
 
-- attackers numbered 1–6;
-- defenders numbered 1–6;
+- team A players numbered 1–6 (`volleyball.attacker`);
+- team B players numbered 1–6 (`volleyball.defender`);
 - volleyball;
 - coach;
 - cone.
 
-Available movements:
+Volleyball has no attacking and defending sides, so the palette names the two element types « Team A » and « Team B », and the Sequence panel writes their players A1…A6 and B1…B6.
 
-- run;
-- pass;
-- set;
-- spike;
-- block.
+Available movements, and how each one is played back:
+
+| Movement | Played like | On the court |
+| --- | --- | --- |
+| run | run | the player moves along the arrow |
+| serve | shot | the ball flies from behind the end line |
+| pass | pass | reception or dig: the ball goes to a teammate |
+| set | pass | the ball goes to the hitter, the setter stays |
+| spike | shot | the ball is hit over the net |
+| block | screen | the blocker moves along the net |
+
+A tapped tool lands on its own side of the net (team A on the left of the full court and below the net on the half court, team B across it, the coach by the side line) instead of in the centre, which is the net.
 
 The volleyball can snap to an attacker, defender, or coach and follows that element. Movements can also attach to players, coaches, or cones, never to the ball.
 
@@ -144,7 +151,9 @@ Programmatic helpers are exported in the same way:
 ```js
 import { Volleyball } from '@jacobdelcroix/sportsboard/volleyball/viewer';
 
+board.add(Volleyball.serve({ x: .5, y: .95 }, 'player-4'));
 board.add(Volleyball.pass('player-4', 'player-1'));
+board.add(Volleyball.set('player-1', 'player-2'));
 board.add(Volleyball.spike('player-1', { x: .55, y: .12 }));
 ```
 

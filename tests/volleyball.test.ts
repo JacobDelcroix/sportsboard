@@ -4,6 +4,10 @@ import { validateBoardDocument, type BoardDocument } from '../src/core/index.js'
 import { Volleyball, createVolleyballViewer } from '../src/sports/volleyball/viewer-entry.js';
 import { createVolleyballEditor } from '../src/sports/volleyball/editor.js';
 import { attachToSelectedMagnetTarget } from '../src/editor/change.js';
+import { volleyballPlacement } from '../src/sports/volleyball/editor.js';
+import { actionsOf } from '../src/animation/index.js';
+import { describeAction, emptyHint } from '../src/editor/sequence.js';
+import { resolveEditorMessages } from '../src/editor/i18n.js';
 
 const documentFor = (surface: string): BoardDocument => ({
   schema: 'sportsboard',
@@ -14,6 +18,7 @@ const documentFor = (surface: string): BoardDocument => ({
     { id: 'defender-1', type: Volleyball.elements.defender, x: .5, y: .2, data: { number: 1 } },
     { id: 'ball', type: Volleyball.elements.ball, x: .54, y: .68, attachment: { element: 'player-1', anchor: { x: .94, y: .28 } } },
     { id: 'run', ...Volleyball.run('player-1', { x: .5, y: .25 }) },
+    { id: 'serve', ...Volleyball.serve({ x: .5, y: .95 }, { x: .5, y: .3 }) },
     { id: 'pass', ...Volleyball.pass('player-1', 'defender-1') },
     { id: 'set', ...Volleyball.set('player-1', { x: .45, y: .15 }) },
     { id: 'spike', ...Volleyball.spike('player-1', { x: .55, y: .12 }) },
@@ -76,9 +81,12 @@ describe('volleyball module', () => {
     const editor = createVolleyballEditor('fr');
 
     expect(editor.surfaces[0].label).toBe('Demi-terrain');
-    expect(editor.groups[0].label).toBe('Attaquants');
+    expect(editor.groups[0].label).toBe('Équipe A');
+    expect(editor.groups[1].label).toBe('Équipe B');
     expect(editor.elements.find(tool => tool.id === 'cone')?.label).toBe('Plot');
-    expect(editor.connectors.find(tool => tool.id === 'set')?.label).toBe('Passe haute');
+    expect(editor.connectors.find(tool => tool.id === 'serve')?.label).toBe('Service');
+    expect(editor.connectors.find(tool => tool.id === 'pass')?.label).toBe('Réception');
+    expect(editor.connectors.find(tool => tool.id === 'set')?.label).toBe('Passe');
     expect(editor.connectors.find(tool => tool.id === 'spike')?.label).toBe('Attaque');
     expect(editor.connectors.find(tool => tool.id === 'block')?.label).toBe('Contre');
   });
@@ -95,5 +103,31 @@ describe('volleyball module', () => {
     expect(boundary.y()).toBeGreaterThan(0);
     expect(boundary.x() + boundary.width()).toBeLessThan(width);
     expect(boundary.y() + boundary.height()).toBeLessThan(height);
+  });
+
+  it('plays each volleyball movement like the basketball one it resembles', () => {
+    const kinds = Object.fromEntries(actionsOf(documentFor(Volleyball.surfaces.halfCourt)).map(action => [action.id, action.kind]));
+    expect(kinds).toEqual({ run: 'run', serve: 'shot', pass: 'pass', set: 'pass', spike: 'shot', block: 'screen' });
+  });
+
+  it('words volleyball movements in the sequence panel, never as a dribble or a screen', () => {
+    const editor = createVolleyballEditor('fr');
+    const messages = resolveEditorMessages('fr');
+    const document = documentFor(Volleyball.surfaces.halfCourt);
+    const wording = { tool: (movement: string) => editor.connectors.find(tool => tool.id === movement), shortNames: editor.shortNames };
+    const lines = Object.fromEntries(actionsOf(document).map(action => [action.id, describeAction(action, document, messages, {}, wording)]));
+    expect(lines.set).toBe('A1 fait la passe');
+    expect(lines.pass).toBe('A1 réceptionne vers B1');
+    expect(lines.spike).toBe('A1 attaque');
+    expect(lines.block).toBe('B1 contre');
+    expect(emptyHint(messages.sequenceEmpty, editor.connectors.map(tool => tool.label))).toBe('Ajoutez des mouvements (course, service, réception, passe, attaque, contre) pour construire la séquence.');
+    expect(emptyHint(messages.sequenceEmpty, [])).toBe('Ajoutez des mouvements pour construire la séquence.');
+  });
+
+  it('lands tapped players on their own side of the net, never on it', () => {
+    expect(volleyballPlacement('attacker-1', Volleyball.surfaces.fullCourt).x).toBeLessThan(.5);
+    expect(volleyballPlacement('defender-1', Volleyball.surfaces.fullCourt).x).toBeGreaterThan(.5);
+    expect(volleyballPlacement('attacker-1', Volleyball.surfaces.halfCourt).y).toBeGreaterThan(volleyballPlacement('defender-1', Volleyball.surfaces.halfCourt).y);
+    expect(createVolleyballEditor().placement?.(createVolleyballEditor().elements[0], Volleyball.surfaces.fullCourt)).toEqual({ x: .3, y: .5 });
   });
 });

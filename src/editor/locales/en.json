@@ -87,7 +87,7 @@
   "beatOption": "Beat {beat}",
   "sequence": "Sequence",
   "sequenceHint": "Drag an action to another beat, or use its ↑/↓ arrows. Same beat: at the same time. Click an arrow's badge to change its beat.",
-  "sequenceEmpty": "Add movements (run, dribble, pass, shot, screen) to build the sequence.",
+  "sequenceEmpty": "Add movements ({movements}) to build the sequence.",
   "newBeat": "New beat",
   "newBeatHint": "Drop an action here, or select an arrow and click.",
   "autoOrder": "Order automatically",

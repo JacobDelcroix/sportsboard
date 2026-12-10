@@ -1,9 +1,19 @@
 import { actionRoles, actionsOf, compactBeats, resolveBeats, type Action, type ActionRole } from '../animation/index.js';
 import type { BoardDocument, BoardElement } from '../core/index.js';
-import type { EditorMessages } from './types.js';
+import type { EditorConnectorTool, EditorMessages } from './types.js';
+
+/** What a sport adds to how movements and players are named. */
+export interface SequenceWording {
+  /** The sport's movement tool for a connector's `data.movement`, with its own wording. */
+  tool?(movement: string): Pick<EditorConnectorTool, 'action' | 'actionTo'> | undefined;
+  shortNames?: { attacker?: string; defender?: string };
+}
 
 export interface SequenceHooks {
   messages: EditorMessages;
+  wording?: SequenceWording;
+  /** The sport's movement names, listed in the hint shown before there is any. */
+  movementLabels?(): string[];
   document(): BoardDocument;
   ratio(): number;
   selectedId(): string | null;
@@ -17,29 +27,38 @@ const escape = (value: string): string => value.replace(/[&<>"']/g, character =>
 const ICON_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none"/></svg>';
 
 /** Who an element is, as a coach says it: "#1", "D2", "Coach". */
-export function elementName(element: BoardElement | undefined, messages: EditorMessages): string | undefined {
+export function elementName(element: BoardElement | undefined, messages: EditorMessages, shortNames: SequenceWording['shortNames'] = {}): string | undefined {
   if (!element) return undefined;
   const number = element.data?.number;
   if (/coach/.test(element.type)) return messages.coach;
   if (number === undefined || number === null || number === '') return undefined;
-  return (/defender/.test(element.type) ? messages.defenderShort : messages.attackerShort ?? '{number}').replace('{number}', String(number));
+  const template = /defender/.test(element.type) ? shortNames.defender ?? messages.defenderShort : shortNames.attacker ?? messages.attackerShort;
+  return (template ?? '{number}').replace('{number}', String(number));
+}
+
+/** The hint shown before any movement, listing the sport's own: "Add movements (run, pass…)". */
+export function emptyHint(template: string, labels: readonly string[]): string {
+  const list = labels.map(label => label.toLocaleLowerCase()).join(', ');
+  return list ? template.replace('{movements}', list) : template.replace(/\s*\(\{movements\}\)/, '').replace('{movements}', '');
 }
 
 /** One line describing a movement: "#1 passe à #2". */
-export function describeAction(action: Action, document: BoardDocument, messages: EditorMessages, role: ActionRole = {}): string {
+export function describeAction(action: Action, document: BoardDocument, messages: EditorMessages, role: ActionRole = {}, wording: SequenceWording = {}): string {
   const byId = new Map(document.elements.map(element => [element.id, element]));
   const from = action.connector.from;
   const to = action.connector.to;
-  const actor = elementName(byId.get(role.actor ?? (from && 'element' in from ? from.element : '')), messages);
-  const target = elementName(byId.get(role.receiver ?? (to && 'element' in to ? to.element : '')), messages);
+  const actor = elementName(byId.get(role.actor ?? (from && 'element' in from ? from.element : '')), messages, wording.shortNames);
+  const target = elementName(byId.get(role.receiver ?? (to && 'element' in to ? to.element : '')), messages, wording.shortNames);
   const who = actor ?? messages.actionSomeone;
-  const template = action.kind === 'pass' && target ? messages.actionPassTo : {
+  const movement = action.connector.data?.movement;
+  const own = typeof movement === 'string' ? wording.tool?.(movement) : undefined;
+  const template = (target ? own?.actionTo : undefined) ?? own?.action ?? (action.kind === 'pass' && target ? messages.actionPassTo : {
     run: messages.actionRun,
     dribble: messages.actionDribble,
     pass: messages.actionPass,
     shot: messages.actionShot,
     screen: messages.actionScreen
-  }[action.kind];
+  }[action.kind]);
   const text = template.replace('{actor}', who).replace('{target}', target ?? '');
   const label = typeof action.connector.data?.label === 'string' ? action.connector.data.label.trim() : '';
   return label ? `${text} · ${label}` : text;
@@ -113,7 +132,7 @@ export class SequencePanel {
     const actions = actionsOf(document);
     const selected = this.hooks.selectedId();
     if (!actions.length) {
-      this.host.innerHTML = `<h2 class="sb-editor__section-title">${escape(messages.sequence)}</h2><p class="sb-editor__hint">${escape(messages.sequenceEmpty)}</p>`;
+      this.host.innerHTML = `<h2 class="sb-editor__section-title">${escape(messages.sequence)}</h2><p class="sb-editor__hint">${escape(emptyHint(messages.sequenceEmpty, this.hooks.movementLabels?.() ?? []))}</p>`;
       return;
     }
     const beats = resolveBeats(document, { ratio: this.hooks.ratio() });
@@ -141,7 +160,7 @@ export class SequencePanel {
             <ul>
               ${group.map(action => `<li draggable="true" data-action-id="${escape(action.id)}" class="${action.id === selected ? 'is-selected' : ''}">
                 <i style="--sb-action-color:${escape(String(action.connector.style?.color ?? '#2563eb'))}" data-kind="${action.kind}" aria-hidden="true"></i>
-                <span>${escape(describeAction(action, document, messages, roles.get(action.id)))}</span>
+                <span>${escape(describeAction(action, document, messages, roles.get(action.id), this.hooks.wording))}</span>
                 <span class="sb-editor__action-tools">
                   <button type="button" data-sequence="action-earlier" ${shiftActionBeat(beats, action.id, -1) ? '' : 'disabled'} title="${escape(messages.moveActionEarlier)}" aria-label="${escape(messages.moveActionEarlier)}">↑</button>
                   <button type="button" data-sequence="action-later" ${shiftActionBeat(beats, action.id, 1) ? '' : 'disabled'} title="${escape(messages.moveActionLater)}" aria-label="${escape(messages.moveActionLater)}">↓</button>
